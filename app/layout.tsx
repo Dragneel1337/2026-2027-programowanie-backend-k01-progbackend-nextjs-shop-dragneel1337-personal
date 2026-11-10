@@ -41,6 +41,9 @@ export default function RootLayout({
             </nav>
           </header>
           <main>{children}</main>
+          <footer id="site-footer">
+            <p>Sklep komputerowy · Lab06 · Politechnika Krakowska</p>
+          </footer>
         </div>
       </body>
     </html>

@@ -9,16 +9,20 @@ export default async function ProductListPage() {
   return (
     <div>
       {products.length === 0 ? (
-        <p>Brak produktów w katalogu.</p>
+        <p className="catalog-empty">Brak produktów w katalogu.</p>
       ) : (
-        <ul>
+        <ul className="product-list">
           {products.map((p) => (
-            <li key={p.id} style={{ marginBottom: '20px', borderBottom: '1px solid #bcbcb7', paddingBottom: '10px' }}>
+            <li key={p.id} className="product-item">
               <Image src={p.image} alt={p.name} width={80} height={80} />
-              <h2>{p.name}</h2>
-              <p>Kategoria: {p.type}</p>
-              <p>Cena: {(p.price / 100).toFixed(2)} PLN</p>
-              <p>Stan: {p.amount > 0 ? `${p.amount} szt.` : 'Niedostępny'}</p>
+              <div className="product-body">
+                <h2>{p.name}</h2>
+                <p className="product-meta">Kategoria: {p.type}</p>
+                <p className="product-meta">Cena: {(p.price / 100).toFixed(2)} PLN</p>
+                <p className={`product-meta product-stock${p.amount > 0 ? '' : ' product-stock--out'}`}>
+                  Stan: {p.amount > 0 ? `${p.amount} szt.` : 'Niedostępny'}
+                </p>
+              </div>
             </li>
           ))}
         </ul>
