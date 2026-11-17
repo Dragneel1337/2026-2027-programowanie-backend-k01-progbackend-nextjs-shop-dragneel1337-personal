@@ -17,8 +17,6 @@ export default async function ProductListPage({ searchParams }: Readonly<Product
   const { state, warnings } = parseCatalogSearchParams(await searchParams);
   const products = await productRepository.getProducts(toRepositoryCriteria(state));
 
-  await new Promise((resolve) => setTimeout(resolve, 1000));
-
   return (
     <div>
       <h1>Katalog produktów</h1>
