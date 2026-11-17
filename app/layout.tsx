@@ -1,48 +1,64 @@
 import type { Metadata } from "next";
+import { Fraunces, Source_Sans_3 } from "next/font/google";
 import "./globals.css";
 import Link from "next/link";
+import NavLink from "./components/NavLink";
+
+const fraunces = Fraunces({
+  subsets: ["latin", "latin-ext"],
+  axes: ["opsz"],
+  display: "swap",
+  variable: "--font-fraunces",
+});
+
+const sourceSans = Source_Sans_3({
+  subsets: ["latin", "latin-ext"],
+  style: ["normal", "italic"],
+  display: "swap",
+  variable: "--font-source-sans",
+});
 
 export const metadata: Metadata = {
   title: "Sklep komputerowy",
-  description: "Lab06",
+  description: "Lab07",
 };
 
 export default function RootLayout({
   children,
-}: {
+}: Readonly<{
   children: React.ReactNode;
-}) {
+}>) {
   return (
-<html lang="pl">
+    <html lang="pl" className={`${fraunces.variable} ${sourceSans.variable}`}>
       <body>
         <div id="page">
           <header id="main-header">
             <div id="logo">
               <Link href="/">Sklep Komputerowy</Link>
             </div>
-            <nav>
+            <nav aria-label="Główna nawigacja">
               <ul>
                 <li>
-                  <Link href="/">Główna</Link>
+                  <NavLink href="/">Główna</NavLink>
                 </li>
                 <li>
-                  <Link href="/product-list">Katalog</Link>
+                  <NavLink href="/product-list">Katalog</NavLink>
                 </li>
                 <li>
-                  <Link href="/basket">Koszyk</Link>
+                  <NavLink href="/basket">Koszyk</NavLink>
                 </li>
                 <li>
-                  <Link href="/order-history">Historia</Link>
+                  <NavLink href="/order-history">Historia</NavLink>
                 </li>
                 <li>
-                  <Link href="/about">O nas</Link>
+                  <NavLink href="/about">O nas</NavLink>
                 </li>
               </ul>
             </nav>
           </header>
           <main>{children}</main>
           <footer id="site-footer">
-            <p>Sklep komputerowy · Lab06 · Politechnika Krakowska</p>
+            <p>Sklep komputerowy · Lab07 · Politechnika Krakowska</p>
           </footer>
         </div>
       </body>

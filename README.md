@@ -1,127 +1,266 @@
-# Sklep komputerowy — Lab06
+# Sklep komputerowy - Lab07
 
-Podstawa aplikacji sklepu komputerowego (Programowanie BackEnd, Politechnika Krakowska).  
-Stack: **Next.js App Router**, TypeScript, ESLint. Dane produktów z walidowanego JSON przez repozytorium serwerowe.
+Aplikacja sklepu komputerowego (Programowanie BackEnd, Politechnika Krakowska). Next.js App Router + TypeScript + ESLint + Vitest.
+Lab07 rozwija wersję z Lab06 o szczegóły produktu (`/product-list/[id]`) oraz katalog z filtrami i sortowaniem zapisanymi w adresie URL.
+Dane są tylko do odczytu i znajdują się po stronie serwera (`app/data/products.json`, 100 produktów z generatora `app/scripts/generate.js`).
 
-## Wersje środowiska
+## Wersje
 
 | Składnik | Wersja |
 |---|---|
-| Node.js | v22.17.1 (lokalnie; lab zaleca 24 LTS) |
+| Node.js | v22.17.1 (faktycznie użyty); `.nvmrc` = `24` (zalecany 24 LTS) |
 | npm | 11.21.2 |
-| next | 16.3.8 |
+| next | 16.3.8 (Turbopack, konfiguracja domyślna) |
 | react / react-dom | 19.2.8 |
-| eslint-config-next | 16.3.8 |
-| TypeScript | ^5 |
+| eslint / eslint-config-next | 9.39.5 / 16.3.8 |
+| typescript | 5.9.3 |
+| vitest | 4.1.12 |
 
-Konfiguracja: App Router, ESLint, alias `@/*`, bez Tailwind, bez React Compiler, bez Cache Components. Turbopack w domyślnej konfiguracji Next.js. Lockfile (`package-lock.json`) jest w repozytorium.
+Bez Tailwind, bez React Compiler, bez Cache Components. Style w `app/globals.css` (paleta [Coolors](https://coolors.co/957186-d9b8c4-703d57-402a2c-241715)). Lockfile (`package-lock.json`) jest w repozytorium.
+
+**Dlaczego Vitest 4, a nie 5:** `vitest@5.1.0` ma peer dependency `@types/node ^22 || >=24`, a projekt (zgodnie z zaleceniem labu: nie aktualizować zależności wyłącznie pod laboratorium) ma `@types/node ^20`. Vitest `4.1.12` jest z nim zgodny.
 
 ## Uruchomienie
 
 ```bash
 npm ci
 npm run lint
+npm run test
 npm run build
-npm run start
+npm run start      # produkcja: http://localhost:3000
 ```
 
-Development:
+Development: `npm run dev`. Ponowne wygenerowanie danych (deterministyczne ziarno `12345`): `node app/scripts/generate.js`.
 
-```bash
-npm run dev
-```
-
-Aplikacja: [http://localhost:3000](http://localhost:3000).
-
-Ponowne wygenerowanie danych (deterministyczne ziarno `12345`):
-
-```bash
-node app/scripts/generate.js
-```
-
-## Wynik sprawdzeń
-
-Sprawdzenia wykonane lokalnie (2026-11-10):
-
-| Polecenie | Wynik |
-|---|---|
-| `npm run lint` | OK (exit 0, bez ostrzeżeń) |
-| `npm run test` | **brak skryptu** (`Missing script: "test"`) |
-| `npm run build` | OK (Next.js 16.3.8 / Turbopack; trasy `/`, `/about`, `/basket`, `/order-history`, `/product-list`, `/_not-found` jako static) |
-
-Po `npm run start` należy ręcznie sprawdzić: katalog, stronę informacyjną, placeholder koszyka oraz nieznany URL (własny `not-found`).
-
-## Trasy
+## Trasy i kontrakt URL
 
 | URL | Zachowanie |
 |---|---|
-| `/` | Strona główna projektu |
-| `/product-list` | Katalog produktów (SSR + loading/error) |
-| `/basket` | Placeholder: koszyk niezaimplementowany |
-| `/order-history` | Placeholder: historia niezaimplementowana |
+| `/` | Strona główna |
+| `/product-list` | Katalog z filtrami i sortowaniem (dynamiczny, `searchParams`) |
+| `/product-list/[id]` | Szczegóły produktu (dynamiczny); błędne/nieznane id -> widok braku produktu |
+| `/product-list/[id]/image` | Pełna strona z powiększonym obrazem (wejście bezpośrednie, odświeżenie); z poziomu katalogu i szczegółów ta sama trasa otwiera się jako modal |
+| `/basket`, `/order-history` | Placeholdery ("nie zostało jeszcze zaimplementowane") |
 | `/about` | Informacja o sklepie |
+| inne | Główny `app/not-found.tsx` z linkiem powrotu |
 
-## Pytania architektoniczne
+Parametry katalogu (`/product-list?...`):
 
-### Routing i layout (§3)
+| Parametr | Wartości | Domyślnie |
+|---|---|---|
+| `type` | `all`, `cpu`, `gpu`, `ram`, `disk` | `all` |
+| `stock` | `all`, `available` (`amount > 0`), `unavailable` (`amount = 0`) | `all` |
+| `sort` | `name` (klucz nazwy rosnąco), `newest` (data malejąco) | `name` |
 
-**Czym różnią się `page.tsx` i `layout.tsx`?**  
-`layout.tsx` to wspólna powłoka segmentu (nagłówek, nawigacja, metadane), która **nie** jest odtwarzana przy nawigacji między stronami potomnymi. `page.tsx` to unikalna treść danej trasy.
+Zasady interpretacji adresu (`app/lib/catalog-params.ts`):
 
-**Czy do publicznej strony potrzeba osobnego layoutu?**  
-Nie. Wystarczy root layout (`app/layout.tsx`) obejmujący wszystkie trasy. Zagnieżdżony layout katalogu (`app/product-list/layout.tsx`) dodano tylko dla wspólnego nagłówka sekcji przydatnego przy późniejszych szczegółach produktu (Lab 07).
+- brak parametru -> wartość domyślna, bez komunikatu,
+- nieznana, pusta lub powtórzona wartość rozpoznanego parametru -> wartość domyślna **i** komunikat o pominięciu błędnego ustawienia; pozostałe poprawne kryteria zostają,
+- nieznane nazwy parametrów są ignorowane,
+- do repozytorium trafiają wyłącznie zwalidowane, typowane kryteria (`all` = brak filtra).
 
-**Co w nawigacji przez `Link` pozostaje wspólne?**  
-Przy client-side nawigacji `Link` zachowuje stan layoutu (np. root header/nav), pobiera tylko RSC payload nowej strony i aktualizuje segmenty, które się zmieniły — bez pełnego przeładowania dokumentu.
+Przykładowe adresy:
 
-### Serwer–klient (§5)
+- `/product-list?type=gpu&stock=available&sort=newest` - karty graficzne, dostępne, od najnowszych (20 wyników),
+- `/product-list?type=ram&stock=unavailable` - poprawny pusty wynik (komunikat + "Wyczyść filtry"),
+- `/product-list?type=gpu&type=cpu&sort=newest` - powtórzony klucz: wszystkie kategorie, sortowanie od najnowszych, komunikat o błędnym filtrze kategorii,
+- `/product-list/1` (dostępny, 95 szt.), `/product-list/7` i `/product-list/25` (stan zero - normalne strony szczegółów),
+- `/product-list/abc`, `/12abc`, `/0`, `/-1`, `/01`, `/2147483648`, `/9999` - widok braku produktu.
 
-**Gdzie wykonuje się funkcja repozytorium?**  
-Wyłącznie na serwerze: `app/lib/products.ts` ma `import 'server-only'`, czyta plik przez `fs` i jest wywoływane z Server Component (`app/product-list/page.tsx`).
+Identyfikator produktu: cyfry dziesiętne ASCII bez znaku i bez zer wiodących, `1..2147483647`, sprawdzany całym tekstem regexem `^[1-9][0-9]*$`, potem `Number.isSafeInteger` i zakres (`app/lib/product-id.ts`) - przed odczytem repozytorium.
 
-**Jakie dane trafiają do przeglądarki?**  
-Do HTML/RSC payload trafia już **wynik** zapytania (pola potrzebne do widoku: nazwa, typ, cena, stan, obraz), a nie surowy plik JSON ani kod repozytorium.
+### Rozstrzyganie remisów
 
-**Dlaczego import całego JSON do komponentu klienta zmienia architekturę?**  
-Cały zbiór danych oraz logika odczytu trafiłyby do bundla przeglądarki (większy transfer, brak sekretów/ścieżek serwerowych, odczyt poza kontrolą serwera). Granica serwer–klient zostałaby naruszona.
+Sortowanie `name`: klucz `name.normalize("NFC").toLowerCase().normalize("NFC")`, porównanie bajtów UTF-8 przez `Buffer.compare` (niezależne od collation systemu). Sortowanie `newest`: rzeczywisty czas (`new Date(date).getTime()`) malejąco. **W obu wariantach remisy rozstrzyga `id` rosnąco.** Wejściowa tablica nie jest mutowana (sortowana jest kopia).
 
-**Czy `use client` wyklucza początkowe renderowanie HTML na serwerze?**  
-Nie. Client Components są nadal SSR-owane do HTML przy pierwszym żądaniu; `use client` oznacza, że hydracja i dalsza interaktywność dzieją się w przeglądarce. Nie należy jednak oznaczać całego katalogu `use client` tylko dla jednego przycisku.
+Uwaga o PDF z Lab06: "próba zgodności" podaje oczekiwane `1, 2, 3, 4, 5, 6` dla par `(2,"ALFA"), (1,"alfa"), (3,"Beta"), (4,"Zeta"), (5,"Alfa"), (6,"Łącznik")`. Przy jawnie opisanym kluczu (bez rozróżniania wielkości liter) trzy nazwy `alfa` mają ten sam klucz i poprzedzają `Beta`, więc poprawny wynik algorytmu to `1, 2, 5, 3, 4, 6`. Testy zakładają wynik wynikający z algorytmu; rozbieżność warto potwierdzić z prowadzącym.
 
-### Brak danych i awaria (§6)
+## Struktura (skrót)
 
-**Dlaczego brak funkcjonalności nie jest awarią?**  
-Placeholder koszyka/historii to zaplanowany, poprawny stan UI (HTTP 200 + komunikat). Awaria to nieoczekiwany wyjątek w trakcie renderowania/odczytu danych.
+```
+app/
+  layout.tsx, globals.css, not-found.tsx
+  components/NavLink.tsx            # komponent klienta (usePathname)
+  components/Modal.tsx              # komponent klienta: <dialog>, router.back()
+  components/ProductImageView.tsx   # wspólny widok obrazu (strona i modal)
+  lib/products.ts                   # server-only repozytorium + walidacja
+  lib/product-queries.ts            # getProductByRawId: cache() w obrębie żądania
+  lib/featured.ts                   # wybór trzech polecanych produktów
+  lib/catalog-params.ts, product-id.ts, nav.ts, format.ts   # czyste moduły
+  product-list/
+    layout.tsx                      # props: children + modal
+    error.tsx                       # wspólne dla katalogu i szczegółów
+    (catalog)/layout.tsx            # props: children + featured (panel obok katalogu)
+    (catalog)/page.tsx, loading.tsx, CatalogFilters.tsx
+    (catalog)/@featured/page.tsx, default.tsx, loading.tsx, error.tsx
+    [id]/page.tsx, not-found.tsx
+    [id]/image/page.tsx             # pełna strona obrazu
+    @modal/default.tsx, page.tsx, [...catchAll]/page.tsx
+    @modal/(.)[id]/image/page.tsx   # przechwycona trasa -> modal
+```
 
-**Czy granica `error.tsx` przechwytuje błąd layoutu w tym samym segmencie?**  
-Nie. `error.tsx` w segmencie owija **dzieci** layoutu (page i niższe), ale nie przechwytuje błędu własnego `layout.tsx` tego segmentu — do tego potrzebna jest granica wyżej (np. w rodzicu) lub `global-error`.
+Grupa tras `(catalog)` nie zmienia adresu URL: pozwala przypiąć `loading.tsx` tylko do katalogu (patrz odpowiedzi poniżej, dlaczego ma to znaczenie dla kodu HTTP).
 
-**Dlaczego widok „nie znaleziono” nie zawsze oznacza HTTP 404 w odpowiedzi strumieniowej?**  
-Przy strumieniowaniu RSC status HTTP może zostać ustalony wcześniej; UI `not-found` może pojawić się w strumieniu bez klasycznego, pełnego odpowiedziowego 404 jak przy klasycznym document request. W tej aplikacji jest główny `app/not-found.tsx` dla nieznanych URL.
+## Wynik sprawdzeń (2026-11-17, Node v22.17.1)
+
+| Polecenie | Wynik |
+|---|---|
+| `npm ci` | OK; `npm audit`: 8 podatności (7 moderate, 1 critical) - dotyczą przypiętego `next@16.3.8` i zależności ESLint, nie aktualizowane zgodnie z zasadą "nie aktualizuj zależności pod lab" |
+| `npm run lint` | OK |
+| `npm run test` | OK: 4 pliki, **30 testów** zaliczonych |
+| `npx tsc --noEmit` | OK, bez błędów |
+| `npm run build` | OK; `/product-list`, `/product-list/[id]`, `/product-list/[id]/image`, `/product-list/(.)[id]/image` i `/product-list/[...catchAll]` jako dynamiczne (ƒ), pozostałe statyczne |
+| `npm run start` | OK, sprawdzone ręcznie (poniżej) |
+
+Testy (`app/**/*.test.ts`, Vitest) obejmują wyłącznie scenariusze z polecenia:
+
+- `catalog-params.test.ts` - interpretacja parametrów: poprawna kombinacja, brak wartości, nieznana wartość, pusty tekst, powtórzony klucz,
+- `product-id.test.ts` - walidacja identyfikatora (poprawne `1`, `25`, `2147483647`; błędne `abc`, `12abc`, `0`, `-1`, `01`, `2147483648`, `9007199254740993`),
+- `products.test.ts` - zapytania repozytorium na zamrożonych (niemutowanych) danych: oba sortowania i remisy, fixture z PDF, filtry łącznie, pusty wynik, produkt o stanie zero, `null` dla nieznanego id, awaria źródła = odrzucony Promise,
+- `app/product-list/[id]/page.test.ts` - błędne/nieznane id -> `notFound()` (przy błędnym formacie bez odczytu repozytorium); awaria repozytorium w stronie szczegółów i osobno w `generateMetadata` **nie** jest zamieniana na `notFound()`.
+
+Modal, panel polecanych i interakcje przeglądarkowe nie mają testów automatycznych (patrz "Ograniczenia"); sprawdzono je ręcznie na wersji produkcyjnej.
+
+### Scenariusze odbioru (Tabela 6.1) - wersja produkcyjna (`next start`)
+
+| Scenariusz | Wynik |
+|---|---|
+| Produkt dostępny i ze stanem zero | `/product-list/1` -> 200, "2305,07 zł", "95 szt."; `/7` i `/25` -> 200, "Niedostępny" |
+| Błędny/nieistniejący id | `abc`, `12abc`, `0`, `-1`, `01`, `2147483648`, `9007199254740993`, `9999`, `2147483647` -> HTTP 404, `noindex`, widok braku produktu z linkiem do katalogu |
+| Filtry i sortowanie łącznie | `type=gpu&stock=available&sort=newest` -> 20 wyników, kontrolki ustawione zgodnie z adresem; `type=gpu&stock=unavailable` -> 1; `stock=unavailable` -> 2 (id 25, 7) |
+| Pusty wynik i błędne parametry | `type=ram&stock=unavailable` -> 0 wyników, komunikat, bez awarii; `type=`, `type=monitor`, `sort=NEWEST`, `type=gpu&type=cpu` -> wartość domyślna + komunikat, reszta zachowana |
+| Link, odświeżenie, Wstecz/Dalej | Skopiowany URL odtwarza widok; zmiana jednego filtra zachowuje pozostałe; po wejściu w produkt i Wstecz (dwukrotnie) kontrolki i liczba wyników wracają do poprzednich wartości; `Katalog` ma `aria-current="page"` na liście i `aria-current="true"` na stronie produktu (sprawdzone w przeglądarce) |
+| Awaria szczegółów i metadanych | patrz niżej |
+
+### Kontrolowana awaria (wymuszenie usunięte przed końcowym `build`)
+
+Tymczasowo dodano `throw` w trzech miejscach (stała instrukcja w kodzie, nie zmienna środowiskowa), `npm run build` i `next start`; potem wymuszenia usunięto i sprawdzono `rg FORCED` (brak trafień) przed końcowym buildem.
+
+| Faza | HTTP | Co widzi użytkownik | Log serwera |
+|---|---|---|---|
+| Wyjątek w stronie szczegółów (`/product-list/1`) | **500** | `error.tsx`: "Wystąpił nieoczekiwany błąd!" + "Spróbuj ponownie" (`retry()`), tytuł `alfa - Sklep komputerowy` | `Error: FORCED_DETAIL_FAILURE`, `digest: 204883094` |
+| Wyjątek w `generateMetadata` (`/product-list/2`) | **200** (strumień) | ten sam bezpieczny widok `error.tsx`, pusty tytuł; **nie** widok braku produktu | `Error: FORCED_META_FAILURE` z ramką `generateMetadata`, `digest: 3927642584` |
+| Wyjątek w slocie `@featured` (`/product-list`) | **200** | katalog (100 pozycji) działa; w panelu `error.tsx` slotu: "Nie udało się wczytać polecanych produktów." + ponów | `Error: FORCED_FEATURED_FAILURE`, `digest: 1824297739` |
+
+W żadnej odpowiedzi nie było tekstu wyjątku (tylko `digest` w znaczniku `data-dgst`). `/product-list/3` (bez wymuszenia) działał normalnie (200, własny tytuł).
+
+Obserwacja dotycząca buildu: pierwsze podejście, w którym slot `@featured` rzucał wyjątek bezwarunkowo (bez użycia API zależnego od żądania), **zatrzymało `npm run build`** (`Error occurred prerendering page "/product-list"`). Slot nie korzystał z danych żądania, więc Next próbował go prerenderować. Do eksperymentu na `next start` dodano tymczasowo `await connection()` w slocie; usunięto razem z `throw`. Bez wymuszeń build przechodzi (patrz wyżej).
+
+### Wejście bezpośrednie vs `Link` (HTTP)
+
+| Żądanie | `/product-list/1` | `/product-list/abc` |
+|---|---|---|
+| Wejście bezpośrednie (dokument HTML) | 200 | **404**, `<meta name="robots" content="noindex">` |
+| Przejście przez `Link` (żądanie RSC, `Content-Type: text/x-component`) | 200 | **200**, w payloadzie znacznik `NEXT_HTTP_ERROR_FALLBACK;404` |
+
+Widok braku produktu to element UI; kod HTTP zależy od tego, czy status został ustalony przed rozpoczęciem strumieniowania (dokument) - przy odpowiedzi RSC dla nawigacji klienckiej status odpowiedzi to 200, a decyzję o wyświetleniu widoku braku podejmuje router po stronie klienta. Dla wejścia bezpośredniego treść widoku braku produktu w tej wersji Next (16.3.8) jest dorysowywana po hydracji (HTML zawiera pustą powłokę błędu `__next_error__` ze statusem 404); jest to zachowanie obserwowane w tej wersji frameworka (nie sprawdzano go na innych wersjach).
+
+Wcześniejsza wersja miała `loading.tsx` dla całego `product-list`, co dodawało granicę Suspense nad `[id]`: status zawsze był wtedy 200, a serwerowy HTML zawierał tylko "Ładowanie katalogu...". Dlatego `loading.tsx` jest teraz w grupie `(catalog)` i dotyczy wyłącznie katalogu.
+
+## Rozszerzenia (krok 8): Parallel Routes i modal obrazu
+
+### Panel polecanych produktów (Parallel Routes)
+
+Folder `@featured` w grupie `(catalog)` to **slot, a nie segment URL**: nie zmienia adresu, a jego zawartość trafia jako prop `featured` do `(catalog)/layout.tsx`, który układa ją obok `children` (siatka, na wąskim ekranie panel pod listą). Dzięki grupie `(catalog)` panel jest tylko na liście katalogu, a nie na stronie produktu.
+
+- **Wybór produktów:** deterministyczny i niezależny od filtrów: trzy najnowsze dostępne (`stock: available`, `sort: newest`) - obecnie id 52, 44, 14. Brak losowania, więc wynik jest powtarzalny i testowalny.
+- **`default.tsx`:** zwraca `null`; potrzebny, bo w Next 16.3.8 brak `default.js` dla nazwanego slotu jest błędem (przy wejściu na adres, dla którego slot nie ma dopasowania).
+- **Niezależne `loading.tsx` i `error.tsx` slotu:** panel ładuje się i zawodzi osobno (patrz tabela awarii), katalog działa dalej.
+- Kolejność w DOM: panel jest po liście, więc w kolejności Tab trafia się do niego po 100 pozycjach (świadomy kompromis).
+
+### Modal obrazu (Intercepting Routes + slot `@modal`)
+
+- Pełna trasa `/product-list/[id]/image` działa samodzielnie (wejście bezpośrednie, odświeżenie, wklejony link) i pokazuje całą stronę z linkiem "Wróć do produktu".
+- `app/product-list/@modal/(.)[id]/image/page.tsx` przechwytuje ją przy nawigacji z aplikacji (kliknięcie obrazu w katalogu lub na stronie produktu) i renderuje `ProductImageView` w `Modal` ponad bieżącą stroną. Adres w pasku to nadal `/product-list/27/image`.
+- **Poziomy przechwytywania liczą segmenty trasy, nie foldery:** `(.)` ten sam poziom, `(..)` jeden wyżej, `(..)(..)` dwa wyżej, `(...)` od korzenia `app`. Sloty (`@modal`) i grupy (`(catalog)`) nie są segmentami, więc `(.)` wystarcza.
+- **Pusty slot po wyjściu:** `@modal/default.tsx` obejmuje tylko twarde wejście. Po miękkiej nawigacji slot zachowuje poprzednią zawartość, dlatego `@modal/page.tsx` oraz `@modal/[...catchAll]/page.tsx` zwracają `null` i czyszczą go, gdy adres przestaje pasować do przechwyconej trasy.
+- **`Modal` (komponent klienta):** natywny `<dialog>` + `showModal()` (pułapka fokusu i tło `::backdrop` zapewnia przeglądarka); zamknięcie to `router.back()` (przycisk "Zamknij", klik w tło, Esc przez zdarzenie `cancel`). Fokus wraca na element, który otworzył modal (zapamiętany przed `showModal()`, przywracany po `close()`).
+
+Sprawdzone ręcznie na `next start` (przeglądarka wbudowana w Cursor, CDP): klik otwiera modal, adres `/product-list/27/image`, katalog (21 pozycji) pozostaje pod spodem, fokus na "Zamknij", przewijanie tła zablokowane; zamknięcie przyciskiem, kliknięciem w tło i zdarzeniem `cancel` przywraca adres katalogu oraz fokus na ikonie obrazu; Wstecz zamyka modal, Dalej otwiera go ponownie; link "Przejdź do strony produktu" przechodzi na `/product-list/27` bez modala (slot pusty), a Wstecz z tej strony wraca do katalogu z otwartym modalem (historia); wejście bezpośrednie na `/product-list/27/image` daje pełną stronę bez `<dialog>`.
+
+### Świadomie pominięte rozszerzenia
+
+Tailwind CSS 4, trasy `[...slug]` / `[[...slug]]` i `generateStaticParams` nie zostały wdrożone (decyzja autora; style pozostają w `globals.css`, trasa `[id]` jest dynamiczna). Do zaliczenia wystarczy jedno rozszerzenie; maksimum punktów wymaga wszystkich.
+
+### Zmiany pod kątem wydajności
+
+- `getProductByRawId` (`React.cache`) deduplikuje odczyt w obrębie jednego żądania: strona, `generateMetadata`, strona obrazu i modal nie czytają pliku wielokrotnie. Brak pamięci podręcznej między żądaniami (dane mają być aktualne przy każdym żądaniu).
+- Sortowanie liczy klucze nazw raz (dekorowanie), a nie w każdym porównaniu.
+- Czcionki przez `next/font/google` (zmienne CSS `--font-fraunces`, `--font-source-sans`) zamiast blokującego `@import`; **build wymaga dostępu do sieci**.
+- Komunikaty o stanie w katalogu to `<output>` (niejawna rola `status`).
+
+## Odpowiedzi na pytania architektoniczne
+
+### Lab07 §3 - szczegóły produktu
+
+**Czym różnią się błędny format id, brak produktu i awaria?**
+Błędny format (`abc`, `12abc`, `01`...) i `null` z repozytorium to sytuacje oczekiwane - kończą się `notFound()` (widok braku produktu, link do katalogu). Awaria (wyjątek repozytorium) to sytuacja nieoczekiwana: nie jest łapana ani zamieniana na `null`, propaguje się do granicy `error.tsx` z bezpiecznym komunikatem, a przeglądarka dostaje co najwyżej `digest`, nie treść wyjątku.
+
+**Dlaczego folder `[id]` nie oznacza, że strona zawsze renderuje się dopiero przy żądaniu?**
+Segment dynamiczny opisuje tylko kształt adresu. O prerenderowaniu decyduje użycie API zależnych od żądania i konfiguracja: strona z `await params` bez `generateStaticParams` jest renderowana na żądanie (w buildzie oznaczona jako ƒ), ale z `generateStaticParams` zadane identyfikatory mogą zostać wyrenderowane w czasie budowania (zob. rozszerzenia).
+
+**Gdzie wykonują się odczyt danych i walidacja?**
+Wyłącznie na serwerze: `parseProductId` i `productRepository.getProductById` wywołuje Server Component (`app/product-list/[id]/page.tsx`), a repozytorium ma `import 'server-only'`. Do przeglądarki trafia wyrenderowany wynik, nie plik JSON.
+
+### Lab07 §4 - filtry w adresie
+
+**Dlaczego walidujemy adres mimo kontrolek ograniczających wybór?**
+Adres może zmienić dowolna osoba (ręcznie, stary link, inny klient); formularz to tylko jedno ze źródeł zapytań. Serwer musi traktować `searchParams` jako niezaufane dane, więc każdy parametr jest sprawdzany i zastępowany wartością domyślną z komunikatem.
+
+**Co się stanie po przesłaniu tego samego klucza dwa razy?**
+`searchParams` zawiera wtedy tablicę (`type: ["gpu","cpu"]`). Taka wartość jest traktowana jako błędna: użyta zostaje wartość domyślna (`all`), pojawia się komunikat, a pozostałe poprawne kryteria (np. `sort=newest`) są zachowane. Tablica nawet z dwiema identycznymi wartościami jest odrzucana (jednoznaczny, przewidywalny kontrakt).
+
+**Dlaczego filtr w `useState` nie odtwarza widoku z udostępnionego linku?**
+Stan w `useState` istnieje tylko w pamięci jednej karty: nie ma go w adresie, więc skopiowany link, odświeżenie i bezpośrednie wejście zaczynają od wartości początkowych, a serwer nie wie, jaki zestaw wyników wyrenderować. Tu stan żyje w URL, a kontrolki są jego odbiciem (`defaultValue` z zwalidowanych wartości, `key` odtwarza pola po Wstecz/Dalej).
+
+**Decyzje:** formularz GET przez `next/form` (nawigacja kliencka z adresem GET), bez `useState` i `useSearchParams` (nie potrzeba granicy Suspense). Zastosowanie filtrów to świadoma akcja przycisku "Zastosuj", więc używamy `push` (domyślnie): Wstecz/Dalej przechodzą między kolejnymi zestawami filtrów. `replace` miałby sens tylko dla zmian "na żywo" po każdym kliknięciu, aby nie zaśmiecać historii.
+
+### Lab07 §5 - nawigacja i granica serwer-klient
+
+**Co zachowuje nawigacja przez `Link`, a co pełne przeładowanie?**
+`Link` wykonuje nawigację kliencką: zachowuje wspólny layout (nagłówek, nawigację), pobiera tylko RSC payload zmienionych segmentów i zachowuje stan klienta (np. fokus, lokalny stan komponentów w layoutach). Pełne przeładowanie pobiera nowy dokument i hydratuje całą aplikację od zera, zerując stan klienta.
+
+**Dlaczego komponent z `use client` może otrzymać początkowy HTML z serwera?**
+`use client` oznacza, że komponent jest też wysyłany do przeglądarki i hydratowany, ale przy pierwszym żądaniu jest nadal renderowany do HTML na serwerze (SSR). `NavLink` ma więc poprawne `aria-current` już w pierwszej odpowiedzi.
+
+**Czy wyróżnienie sekcji wymaga pobrania całego katalogu do przeglądarki?**
+Nie. `NavLink` zna tylko `usePathname()` i `href`; dopasowanie na granicy segmentu (`pathname === href || pathname.startsWith(href + "/")`, dla `/` dokładnie) nie używa żadnych danych produktów. `use client` jest tylko w małym `NavLink` i w `error.tsx`, nie w layoutach ani katalogu.
+
+**`aria-current`:** `"page"` dla dokładnie bieżącej strony, `"true"` dla sekcji nadrzędnej (Katalog na stronie produktu); styl `[aria-current]` jest widoczny bez najechania. Strona produktu ma link "Wróć do katalogu" (`/product-list`), więc powrót działa także przy wejściu bez historii; przycisk Wstecz przeglądarki przywraca adres z filtrami.
+
+### Lab06 (skrót, nadal aktualne)
+
+- **`page.tsx` vs `layout.tsx`:** `layout.tsx` to wspólna powłoka segmentu (nie jest odtwarzana przy nawigacji między stronami potomnymi), `page.tsx` to treść trasy. Root layout wystarcza dla stron publicznych; zagnieżdżony `app/product-list/layout.tsx` dodaje wspólny nagłówek sekcji dla katalogu i szczegółów.
+- **Gdzie wykonuje się repozytorium:** tylko na serwerze (`server-only`); do przeglądarki trafia wynik widoku, a import całego JSON do komponentu klienta trafiłby cały zbiór i logikę do bundla.
+- **`use client` a SSR:** nie wyklucza początkowego HTML z serwera.
+- **Brak funkcjonalności a awaria:** placeholdery koszyka/historii to poprawny stan UI (HTTP 200), awaria to nieoczekiwany wyjątek.
+- **`error.tsx` a layout w tym samym segmencie:** granica owija dzieci layoutu (page i niższe), nie błąd własnego `layout.tsx`.
+- **Kod HTTP widoku "nie znaleziono":** patrz sekcja "Wejście bezpośrednie vs Link" - przy streamingu bywa 200.
+- **`retry()`:** w Next 16.3 `retry` jest stabilnym propsem `error.tsx` (od 16.3.0; `reset()` nie ponawia pobierania danych), więc `app/product-list/error.tsx` używa `retry()`.
 
 ## Źródła
 
-- [Next.js — Project Structure](https://nextjs.org/docs/app/getting-started/project-structure)
-- [Layouts and Pages](https://nextjs.org/docs/app/getting-started/layouts-and-pages)
-- [Linking and Navigating](https://nextjs.org/docs/app/getting-started/linking-and-navigating)
-- [Server and Client Components](https://nextjs.org/docs/app/getting-started/server-and-client-components)
-- [Fetching Data](https://nextjs.org/docs/app/getting-started/fetching-data)
-- [Error Handling](https://nextjs.org/docs/app/getting-started/error-handling) / [`error.js`](https://nextjs.org/docs/app/api-reference/file-conventions/error) / [`not-found.js`](https://nextjs.org/docs/app/api-reference/file-conventions/not-found)
-- [`next/image`](https://nextjs.org/docs/app/api-reference/components/image)
-- [Node.js `Buffer.compare`](https://nodejs.org/docs/latest-v24.x/api/buffer.html#static-method-buffercomparebuf1-buf2)
-- [create-next-app](https://nextjs.org/docs/app/api-reference/cli/create-next-app)
+- [Project Structure](https://nextjs.org/docs/app/getting-started/project-structure), [Layouts and Pages](https://nextjs.org/docs/app/getting-started/layouts-and-pages), [Linking and Navigating](https://nextjs.org/docs/app/getting-started/linking-and-navigating)
+- [Dynamic Segments](https://nextjs.org/docs/app/api-reference/file-conventions/dynamic-routes), [`page` i `searchParams`](https://nextjs.org/docs/app/api-reference/file-conventions/page), [`notFound`](https://nextjs.org/docs/app/api-reference/functions/not-found), [`generateMetadata`](https://nextjs.org/docs/app/api-reference/functions/generate-metadata)
+- [`<Form>`](https://nextjs.org/docs/app/api-reference/components/form), [`useRouter`](https://nextjs.org/docs/app/api-reference/functions/use-router), [`useSearchParams`](https://nextjs.org/docs/app/api-reference/functions/use-search-params), [`usePathname`](https://nextjs.org/docs/app/api-reference/functions/use-pathname)
+- [Server and Client Components](https://nextjs.org/docs/app/getting-started/server-and-client-components), [Error Handling](https://nextjs.org/docs/app/getting-started/error-handling), [`error.js`](https://nextjs.org/docs/app/api-reference/file-conventions/error), [`not-found.js`](https://nextjs.org/docs/app/api-reference/file-conventions/not-found)
+- [Route groups](https://nextjs.org/docs/app/api-reference/file-conventions/route-groups), [`next/image`](https://nextjs.org/docs/app/api-reference/components/image)
+- [Node.js `Buffer.compare`](https://nodejs.org/docs/latest-v24.x/api/buffer.html#static-method-buffercomparebuf1-buf2), [Vitest](https://vitest.dev/), dokumentacja dołączona do `node_modules/next/dist/docs` (wersja 16.3.8)
 
-**Obrazy:** współdzielone placeholdery w `public/images/{cpu,gpu,ram,disk}.webp` oraz `public/logo.svg` — grafiki zastępcze na potrzeby laboratorium (użycie edukacyjne w projekcie kursowym).
+Obrazy produktów: `public/images/{cpu,gpu,ram,disk}.webp`; logo: `public/logo.svg`.
 
 ## Ograniczenia implementacji
 
-- Koszyk i historia zamówień to wyłącznie placeholdery (bez stanu, localStorage, API).
-- Brak szczegółów produktu, interaktywnych filtrów i paginacji (Lab 07); UI katalogu hardcoduje `sort: 'name'`.
-- Dane tylko do odczytu z `app/data/products.json`; zmiana obiektu w pamięci nie jest trwała.
-- Brak auth, Route Handlers API i bazy danych.
-- Sztuczne opóźnienie 1 s w katalogu (rozszerzenie „Ładowanie” + `loading.tsx`).
-- Brak skryptu `npm run test` oraz pliku `.nvmrc` / `.node-version`.
-- Lokalnie użyto Node.js 22 zamiast zalecanego 24 LTS.
-- Ścieżki obrazów: `/images/*.webp` (nie `/images/products/...` z przykładu w PDF).
-- Strona główna ma skrócony opis projektu (bez pełnego bloku o autorze); w layoutcie brak stopki.
-- Gałąź robocza w tym workspace to `main` (PDF wskazuje `lab06` przy oddaniu PR).
+- **Środowisko:** weryfikacja wykonana na Node.js v22.17.1, a nie na zalecanym 24 LTS (`.nvmrc` deklaruje 24).
+- **Zależności:** `npm audit` zgłasza 8 podatności (m.in. w przypiętym `next@16.3.8`); wersje nie są podnoszone zgodnie z zasadami labu.
+- **Dane:** tylko do odczytu; każde żądanie czyta i waliduje cały `products.json` (brak pamięci podręcznej między żądaniami; w obrębie żądania działa `cache()`), a `getProductById` szuka liniowo.
+- **Katalog:** brak paginacji i wyszukiwania tekstowego; obraz jest linkiem do powiększenia, a nazwa do szczegółów; sztuczne opóźnienie 1 s w katalogu (pokazuje `loading.tsx`) pozostaje i wydłuża każdą zmianę filtrów.
+- **Widok braku produktu przy wejściu bezpośredniego:** w Next 16.3.8 HTML zawiera pustą powłokę błędu (status 404, `noindex`), a treść pojawia się po hydracji; treść komunikatu zależy więc od wykonania JavaScriptu po stronie klienta (nie testowano bez JS).
+- **Awaria metadanych:** przy awarii `generateMetadata` strumieniowana odpowiedź ma status 200, a użytkownik widzi widok błędu (bez tytułu strony).
+- **Koszyk i historia zamówień:** wyłącznie placeholdery; brak auth, API (`/api/...`) i bazy danych.
+- **Testy:** jednostkowe (parametry, id, zapytania repozytorium, strona i `generateMetadata` z mockiem repozytorium); brak testów e2e/komponentów. Modal, panel i interakcje (Wstecz/Dalej, fokus, `aria-current`) sprawdzone ręcznie w przeglądarce.
+- **Klawiatura w modalu:** narzędzie przeglądarkowe nie dostarczało prawdziwych naciśnięć klawiszy do strony, więc Esc sprawdzono przez zdarzenie `cancel`, a pułapki fokusu (Tab) nie testowano - opieramy się na zachowaniu natywnego `<dialog>`. Ekran sprawdzony w wąskim oknie (ok. 444 px).
+- **Walidator danych:** `validateProduct`/`validateProducts` nadal działają przy odczycie, ale nie mają już osobnych testów (zakres testów ograniczono do scenariuszy z polecenia).
+- **Panel polecanych:** wyjątek w slocie bez użycia danych żądania zatrzymałby `build` (patrz tabela awarii); aktualnie slot czyta dane przy żądaniu przez repozytorium.
+- **Rozbieżność w PDF Lab06:** oczekiwanie `1..6` dla fixture nazw jest sprzeczne z opisanym kluczem (patrz wyżej).
+- **Rozszerzenia z kroku 8:** wykonane Parallel Routes i modal obrazu; `[...slug]`/`[[...slug]]`, `generateStaticParams` i Tailwind 4 pominięte świadomie.

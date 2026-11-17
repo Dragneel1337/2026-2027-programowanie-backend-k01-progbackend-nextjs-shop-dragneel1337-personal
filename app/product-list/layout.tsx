@@ -1,16 +1,17 @@
-import React from 'react';
-
 export default function ProductListLayout({
   children,
-}: {
+  modal,
+}: Readonly<{
   children: React.ReactNode;
-}) {
+  modal: React.ReactNode;
+}>) {
   return (
     <section id="product-catalog-section">
       <div className="catalog-header-banner">
-        <h2>Katalog produktów</h2>
+        <p className="catalog-header-title">Sekcja: katalog produktów</p>
       </div>
       {children}
+      {modal}
     </section>
   );
 }

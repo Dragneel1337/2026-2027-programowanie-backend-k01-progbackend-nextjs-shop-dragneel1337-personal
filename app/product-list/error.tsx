@@ -4,20 +4,22 @@ import { useEffect } from 'react';
 
 export default function Error({
   error,
-  reset,
-}: {
+  retry,
+}: Readonly<{
   error: Error & { digest?: string };
-  reset: () => void;
-}) {
+  retry: () => void;
+}>) {
   useEffect(() => {
     console.error(error);
   }, [error]);
 
   return (
-    <div className="error">
+    <div className="error" role="alert">
       <h2>Wystąpił nieoczekiwany błąd!</h2>
-      <p>Przepraszamy, nie udało się załadować katalogu.</p>
-      <button onClick={() => reset()}>Spróbuj ponownie</button>
+      <p>Przepraszamy, nie udało się załadować tej części sklepu. Spróbuj ponownie za chwilę.</p>
+      <button type="button" onClick={() => retry()}>
+        Spróbuj ponownie
+      </button>
     </div>
   );
 }
