@@ -1,8 +1,8 @@
-# Sklep komputerowy - Lab07
+# Sklep komputerowy - Lab08
 
 Aplikacja sklepu komputerowego (Programowanie BackEnd, Politechnika Krakowska). Next.js App Router + TypeScript + ESLint + Vitest.
-Lab07 rozwija wersję z Lab06 o szczegóły produktu (`/product-list/[id]`) oraz katalog z filtrami i sortowaniem zapisanymi w adresie URL.
-Dane są tylko do odczytu i znajdują się po stronie serwera (`app/data/products.json`, 100 produktów z generatora `app/scripts/generate.js`).
+Lab07 dodał szczegóły produktu (`/product-list/[id]`) oraz katalog z filtrami i sortowaniem zapisanymi w adresie URL.
+Lab08 zastępuje plik JSON relacyjną bazą PostgreSQL 17 obsługiwaną przez Prisma ORM 7 (patrz sekcja "Lab08: PostgreSQL i Prisma"). Plik `app/data/products.json` (100 produktów z generatora `app/scripts/generate.js`) jest wyłącznie źródłem importu seeda i testów, nie źródłem odczytu działającego sklepu.
 
 ## Wersje
 
@@ -15,6 +15,9 @@ Dane są tylko do odczytu i znajdują się po stronie serwera (`app/data/product
 | eslint / eslint-config-next | 9.39.5 / 16.3.8 |
 | typescript | 5.9.3 |
 | vitest | 4.1.12 |
+| prisma / @prisma/client / @prisma/adapter-pg | 7.10.1 (identyczna, dokładna poprawka we wszystkich trzech) |
+| pg / dotenv / tsx / @types/pg | 8.23.1 / 18.0.10 / 4.23.15 / 8.23.1 |
+| PostgreSQL (obraz Docker) | `postgres:17` (linia 17; główna wersja obrazu nie może się zmienić przy istniejącym wolumenie) |
 
 Bez Tailwind, bez React Compiler, bez Cache Components. Style w `app/globals.css` (paleta [Coolors](https://coolors.co/957186-d9b8c4-703d57-402a2c-241715)). Lockfile (`package-lock.json`) jest w repozytorium.
 
@@ -24,13 +27,126 @@ Bez Tailwind, bez React Compiler, bez Cache Components. Style w `app/globals.css
 
 ```bash
 npm ci
+cp .env.example .env        # uzupelnij wartosci (patrz Lab08)
+npm run db:up               # docker compose up -d --wait
+npm run db:deploy           # zapisane migracje (prisma migrate deploy)
+npm run db:generate         # klient Prisma do lib/generated/prisma
+npm run db:seed             # dane demonstracyjne
 npm run lint
 npm run test
+npm run test:integration    # wymaga dzialajacej bazy i TEST_DATABASE_URL
 npm run build
 npm run start      # produkcja: http://localhost:3000
 ```
 
-Development: `npm run dev`. Ponowne wygenerowanie danych (deterministyczne ziarno `12345`): `node app/scripts/generate.js`.
+Development: `npm run dev`. Ponowne wygenerowanie pliku z danymi (deterministyczne ziarno `12345`): `node app/scripts/generate.js` (następnie `npm run db:seed`).
+
+## Lab08: PostgreSQL i Prisma
+
+### Uruchomienie bazy i konfiguracja
+
+1. Skopiuj `.env.example` do `.env` i uzupełnij wartości (plik `.env` jest ignorowany przez git; adres bazy nie ma prefiksu `NEXT_PUBLIC_`, więc nie trafia do przeglądarki).
+
+| Zmienna | Znaczenie |
+|---|---|
+| `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD` | baza, użytkownik i hasło tworzone przez obraz `postgres:17` przy pierwszym starcie wolumenu (zmiana hasła później nie zmienia użytkownika w istniejącym wolumenie) |
+| `POSTGRES_PORT` | port na hoście (`127.0.0.1:${POSTGRES_PORT}` -> 5432 w kontenerze); przy zajętym 5432 wybierz inny (np. 5433) i użyj go w obu adresach |
+| `DATABASE_URL` | adres bazy aplikacji, seeda, skryptów i CLI Prisma (`localhost` + opublikowany port; hasło z znakami specjalnymi trzeba kodować procentowo) |
+| `TEST_DATABASE_URL` | adres odrębnej bazy testów integracyjnych; nazwa musi pasować do `[a-z0-9_]+_test` i różnić się od bazy aplikacji |
+
+2. `npm run db:up` (`docker compose up -d --wait`): usługa `postgres` z `healthcheck` `pg_isready`, nazwany wolumen `postgres_data` na `/var/lib/postgresql/data`, port tylko na `127.0.0.1`. `docker compose stop postgres` / `start postgres` zachowuje dane; `docker compose down -v` kasuje wolumen i nie jest poleceniem do zwykłego restartu.
+3. `npm run db:deploy` (zapisane migracje), `npm run db:generate` (klient), `npm run db:seed` (dane).
+
+`migrate dev` (`npm run db:migrate`) służy do przygotowania lokalnej bazy podczas pracy nad schematem: porównuje schemat z historią, tworzy nową migrację (`--create-only` pozwala ją uzupełnić własnym SQL przed zastosowaniem), używa bazy cieniowej i może zaproponować reset. `migrate deploy` stosuje wyłącznie zapisane migracje, niczego nie generuje i nie resetuje; tak odtwarza się schemat na czystej bazie (CI, produkcja, testy). Klient Prisma jest generowany (`lib/generated/prisma`, poza repozytorium) poleceniem `npm run db:generate`; `prisma generate` wymaga zmiennej `DATABASE_URL`, bo `prisma.config.ts` używa `env('DATABASE_URL')`, ale nie łączy się z bazą.
+
+### Mapowanie modelu
+
+| Model / pole | Typ w bazie | Uwagi |
+|---|---|---|
+| `Category.code` | `text`, UNIQUE | `cpu`, `gpu`, `ram`, `disk`; `CHECK` dopuszcza tylko te cztery kody |
+| `Category.name` | `text`, UNIQUE | Procesory, Karty graficzne, Pamięć RAM, Dyski |
+| `Product.id` | `integer`, PK bez `autoincrement` | ID z JSON (URL-e bez zmian); `CHECK id > 0` |
+| `Product.code` | `text`, UNIQUE | `CHECK code ~ '^[A-Z0-9]{10}$'` |
+| `Product.name`, `description`, `image` | `text` | nazwa niepusta (`CHECK btrim(name) <> ''`); obrazy to lokalne ścieżki `/images/...` |
+| `Product.price`, `amount` | `integer` | grosze i sztuki; `CHECK >= 0` (`product_price_nonnegative`, `product_amount_nonnegative`) |
+| `Product.date` | `timestamptz(3)` | źródłowa data UTC z milisekundami; w widoku `toISOString()` |
+| `Product.nameSortKey` | `text COLLATE "C"` | klucz z `app/lib/name-sort-key.ts` (`NFC` -> `toLowerCase()` -> `NFC`) |
+| `Product.categoryId` | FK -> `Category.id`, `ON DELETE RESTRICT` | kategorii z produktami nie da się usunąć |
+| `createdAt`, `updatedAt` | `timestamptz(3)` | informacyjne; nie zastępują `date` |
+
+Model koszyka (rozszerzenie z kroku 10, migracja `20261124145843_cart`):
+
+| Model / pole | Typ w bazie | Uwagi |
+|---|---|---|
+| `User.id` | `text`, PK | identyfikator tekstowy (zgodny z Better Auth) |
+| `User.name`, `email` | `text` NOT NULL, `email` UNIQUE | brak pola hasła (konta i sesje dodamy w Lab09) |
+| `User.emailVerified` | `boolean` NOT NULL, domyślnie `false` | |
+| `User.image` | `text` NULL | opcjonalny |
+| `User.createdAt`, `updatedAt` | `timestamptz(3)` | |
+| `Cart.userId` | `text`, UNIQUE, FK -> `User.id` `ON DELETE CASCADE` | jeden koszyk na użytkownika; usunięcie użytkownika usuwa koszyk |
+| `CartItem.cartId` | FK -> `Cart.id` `ON DELETE CASCADE` | usunięcie koszyka usuwa pozycje |
+| `CartItem.productId` | FK -> `Product.id` `ON DELETE RESTRICT` | produktu znajdującego się w koszyku nie da się usunąć |
+| `CartItem.quantity` | `integer`, `CHECK (quantity BETWEEN 1 AND 99)` | `cartitem_quantity_range`, dopisany w SQL migracji |
+| `(cartId, productId)` | UNIQUE | ta sama para nie może się powtórzyć; indeks pokrywa też zapytania po `cartId` |
+| `CartItem.productId` | indeks | wspiera sprawdzanie klucza obcego (blokada usunięcia produktu) i zapytania po produkcie |
+
+`Restrict` dla produktu w koszyku to świadoma decyzja: koszyk to stan roboczy, a nie historia (kopia danych z chwili zakupu będzie potrzebna dopiero w zamówieniach). Strony koszyka i historii pozostają placeholderami (rozszerzenie nie wymaga publicznych operacji użytkownika ani logowania).
+
+`CHECK` i `COLLATE "C"` nie są deklarowane w schemacie Prisma, dlatego są w SQL migracji `prisma/migrations/20261124144605_catalog/migration.sql` (dopisane przed zastosowaniem; `ALTER COLUMN "nameSortKey" TYPE TEXT COLLATE "C"` stoi tuż po `CREATE TABLE`, więc indeksy powstają już z właściwym porównywaniem). Zastosowanych migracji się nie edytuje.
+
+Indeksy (wyłącznie z zapytań katalogu): `(categoryId, nameSortKey, id)` i `(categoryId, date DESC, id)` obsługują filtr kategorii z oboma sortowaniami, `(nameSortKey, id)` i `(date DESC, id)` - listę bez kategorii. Nie ma drugiego indeksu na `code` (`@unique` już go tworzy). Filtr dostępności (`amount`) nie ma indeksu: ma niską selektywność, a przy 100 rekordach planer i tak czyta tabelę sekwencyjnie; koszt każdego dodatkowego indeksu to wolniejszy zapis i miejsce.
+
+### Seed
+
+`prisma/seed.ts` (`npm run db:seed` = `prisma db seed`, migracja go nie uruchamia): waliduje cały plik `app/data/products.json` (te same walidatory co w aplikacji, w tym duplikaty ID i kodów) przed jakimkolwiek zapisem, potem w jednej transakcji wykonuje `upsert` 4 kategorii (po `code`) i 100 produktów (po `id`), wyliczając `nameSortKey` wspólną funkcją. W tej samej transakcji zapisuje fikcyjne konto `demo-user-0001` (`demo@sklep.local`, `emailVerified = true`, bez hasła) z jednym koszykiem i dwiema pozycjami (produkt 1 x 2, produkt 3 x 1). Seed aktualizuje wszystkie pola tych rekordów demonstracyjnych (także stan magazynowy, więc ponowny seed cofa zmianę `set-amount`), nie kasuje tabel i nie rusza innych rekordów. Przy błędzie kończy się kodem 1, transakcja się wycofuje, a klient jest zamykany w `finally`. Powtarzalność oznacza, że ten sam zestaw wejściowy zawsze daje ten sam stan bazy, bez względu na liczbę uruchomień.
+
+Wynik porównania przed/po drugim seedzie (baza lokalna): przed seedem 0 kategorii i 0 produktów; po pierwszym i po drugim 4 kategorie, 100 produktów, suma stanów 4723, ten sam skrót `md5` kolumn `id, code, name, nameSortKey, price, amount, date, categoryId` (`10551bcb5f0c4d57e67f18c8851470f5`); produkt 1 (`alfa`, 95 szt., `2026-11-28T15:14:28.305Z`), 7 i 25 (stan 0) bez zmian.
+
+### Repozytorium, kolejność i polityka renderowania
+
+- Kontrakt `ProductRepository` (`getProducts`, `getProductById`) jest taki sam jak w Lab07 i zostaje w `app/lib/product-types.ts`. Implementacja Prisma: `app/lib/prisma-product-repository.ts` (bez `server-only`, testowalna na własnym kliencie); `app/lib/products.ts` (`server-only`) podpina ją pod współdzielonego klienta z `app/lib/db.ts` (jedna instancja przez `globalThis`, brak `$disconnect()` per odczyt). Adapter pamięciowy (`app/lib/in-memory-product-repository.ts`) został tylko jako wzorzec do testów zgodności kolejności, nie jako awaryjny odczyt z JSON.
+- Kryteria `where`/`orderBy` budowane z zwalidowanych parametrów URL: `type` -> `category.code`, `available` -> `amount > 0`, `unavailable` -> `amount = 0`; `sort=name` -> `[{ nameSortKey: 'asc' }, { id: 'asc' }]`, `sort=newest` -> `[{ date: 'desc' }, { id: 'asc' }]`. Nic nie jest filtrowane w pamięci.
+- ID spoza 1..2147483647 jest odrzucane przed zapytaniem (`null`), nieznane ID daje `null`, awaria bazy odrzuca Promise (bez łapania i zamiany na `null`/`[]`).
+- **Polityka renderowania:** katalog, szczegóły, `generateMetadata`, strony obrazu, modal i panel `@featured` wywołują `await connection()` z `next/server` przed odczytem bazy, więc są renderowane przy każdym żądaniu (w buildzie oznaczone `ƒ`, nie są prerenderowane i `build` nie wymaga połączenia z bazą). `connection()` jest w stronach, nie w repozytorium (używają go też skrypty i testy poza żądaniem). Nie dodano buforowania poza `React.cache` w obrębie jednego żądania; ograniczeń prerenderowania z rozszerzenia Lab07 nie było.
+- **Kolejność sortowania:** `COLLATE "C"` na `nameSortKey` w bazie UTF-8 porównuje bajty UTF-8, czyli to samo co `Buffer.compare` z Lab06. Zbiór testowy z polskimi znakami: `alfa`(1), `ALFA`(2), `Alfa`(5) mają ten sam klucz, więc poprawny wynik algorytmu to `1, 2, 5, 3, 4, 7, 8, 6` (alfa x3, Beta, Zeta, `Ą` i `A`+U+0328 po normalizacji NFC to ten sam klucz, Łącznik); od najnowszych `5, 6, 3, 1, 2, 7, 8, 4` (remisy po `id`, daty różniące się o 1 ms rozróżnione). Wynik porównania adapterów: test integracyjny porównuje adapter Prisma z pamięciowym dla wszystkich 30 kombinacji `type` x `stock` x `sort` na tym zbiorze - wyniki identyczne (rozbieżność z PDF Lab06 dotycząca `1..6` opisana niżej pozostaje aktualna).
+- **Zmiana stanu (lokalna demonstracja):** `npm run db:set-amount -- <id> <stan>` (`scripts/set-amount.ts`) waliduje ID i stan (całkowity 0..2147483647), wykonuje `updateMany` i wymaga `count === 1`; nie ma publicznego API ani formularza (autoryzacja dopiero w Lab09).
+
+### Testy
+
+| Polecenie | Zakres |
+|---|---|
+| `npm run test` | 30 testów jednostkowych (parametry URL, ID, adapter pamięciowy, strona szczegółów z mockiem) |
+| `npm run test:integration` | 41 testów na bazie `computer_shop_test` (6 plików); `globalSetup` sprawdza nazwę bazy (`*_test`, różna od bazy aplikacji), odtwarza ją od zera i stosuje `migrate deploy` |
+
+Testy integracyjne: migracje na pustej bazie (osobna świeża baza, sprawdzenie ograniczeń, UNIQUE, FK, `COLLATE "C"`, brak oczekujących migracji), dwukrotny seed (4 kategorie, 100 produktów, identyczny stan, brak duplikatów, zachowane ID/kody/ceny/stany/daty z ms), repozytorium (filtry łączone, pusty wynik, stan zero, brak ID, ID spoza zakresu, data z milisekundami, zgodność z adapterem pamięciowym), ograniczenia przez surowy SQL z pominięciem walidatora i ORM (ujemna cena i stan, `id <= 0`, zły format kodu, pusta nazwa, duplikat kodu i ID, nieistniejąca kategoria, nieznany kod kategorii, blokada usunięcia kategorii z produktami), trwałość zmiany stanu (odczyt innym klientem) i odrzucenie wartości ujemnej, niedostępna baza (odrzucony Promise). Koszyk (`cart.test.ts`): domyślne wartości użytkownika, unikalny e-mail i wymagana nazwa, jeden koszyk na użytkownika, koszyk nieistniejącego użytkownika, powtórzona para koszyk-produkt, ilość 0/-1/100 odrzucona (także przy `UPDATE`) a 1 i 99 przyjęte, nieistniejący produkt, kaskadowe usunięcie pozycji wraz z koszykiem i koszyka wraz z użytkownikiem, blokada usunięcia produktu z koszyka, odczyt koszyka z produktami przez Prisma; seed: fikcyjne konto i koszyk bez duplikatów po dwóch uruchomieniach.
+
+### Sprawdzenie trwałości i awarii (wersja produkcyjna, `next start`)
+
+| Krok | Wynik |
+|---|---|
+| Stan wyjściowy | `/product-list/1` -> "95 szt."; dostępnych 98, niedostępnych 2 |
+| `db:set-amount -- 1 0` | zapis OK; szczegóły: "Niedostępny"; dostępnych 97, niedostępnych 3 (bez przebudowy i restartu aplikacji) |
+| `db:set-amount -- 1 -5` | odrzucone przez skrypt, stan bez zmian; wartość ujemna jest odrzucana także przez bazę (`CHECK`), co sprawdza test integracyjny |
+| `db:set-amount -- 1 77` | "77 szt." na szczegółach i na liście |
+| Restart aplikacji i kontenera (`docker compose restart postgres`) bez ponownego seeda | "77 szt." na szczegółach i w katalogu - zapis jest trwały w bazie |
+| `docker compose stop postgres` | `/product-list/1` -> HTTP 500 i widok `error.tsx` ("Wystąpił nieoczekiwany błąd!", "Spróbuj ponownie"); katalog -> HTTP 200 (strumień) i ten sam widok błędu, nie pusta lista ani "brak produktów" |
+| `docker compose start postgres` | aplikacja wraca do normalnej pracy bez restartu |
+
+Po sprawdzeniu przywrócono stan demonstracyjny (`db:seed`, `db:set-amount -- 1 95`).
+
+### Odpowiedzi na pytania "Do wyjaśnienia" (Lab08)
+
+**Kontener, wolumen i baza.** Kontener to uruchomiony proces serwera PostgreSQL z własnym, tymczasowym systemem plików; wolumen to trwała pamięć zarządzana przez Dockera, zamontowana w `/var/lib/postgresql/data` (usunięcie kontenera jej nie usuwa); baza (`computer_shop`) to logiczny zbiór tabel wewnątrz serwera, zapisany w wolumenie. Na hoście `localhost:5432/5433` oznacza opublikowany port, a wewnątrz innego kontenera `localhost` to ten kontener, więc usługa jest tam osiągalna pod nazwą `postgres`. Test gotowości (`pg_isready`) potwierdza, że serwer przyjmuje połączenia, ale nie sprawdza, czy istnieje użytkownik/hasło z `.env`, czy zastosowano migracje ani czy dane są kompletne.
+
+**Konfiguracja CLI, generator i adapter.** `prisma.config.ts` mówi CLI (validate, migrate, seed), gdzie jest schemat, katalog migracji, polecenie seeda i adres bazy. Generator `prisma-client` tworzy typowanego klienta w `lib/generated/prisma` na podstawie schematu. Adapter uruchomieniowy (`PrismaPg`) przekazuje zapytania klienta do sterownika `pg` w czasie działania aplikacji. Typy klienta opisują kształt danych, a nie ich poprawność: dane od użytkownika (URL, formularze) muszą zostać zwalidowane w czasie wykonania, a ostatnią linią obrony są ograniczenia SQL. Brak modułu bazy w przeglądarce potwierdza `import 'server-only'` w `app/lib/db.ts` i `products.ts` (import z komponentu klienta przerwałby build), brak prefiksu `NEXT_PUBLIC_` oraz fakt, że `use client` występuje tylko w `NavLink`, `Modal` i dwóch plikach `error.tsx`.
+
+**Migracja, generowanie klienta, seed.** Migracja zmienia schemat bazy (zapisana w historii, stosowana raz); generowanie klienta tworzy kod TypeScript z schematu i nie dotyka bazy; seed wstawia/aktualizuje dane i jest uruchamiany jawnie. Transakcja importu gwarantuje wszystko albo nic, ale nie sprawdza poprawności wejścia: dlatego cały plik jest walidowany przed otwarciem transakcji (duplikaty, formaty, zakresy), a baza dodatkowo pilnuje ograniczeń.
+
+**Co zostaje kontraktem repozytorium po zmianie adaptera.** Asynchroniczne sygnatury, model domenowy (`type`, cena w groszach, data ISO z ms), kolejność wyników (nazwa/data + `id`), `null` dla nieznanego ID, pusta lista dla braku wyników, odrzucony Promise przy awarii. **Ograniczenia działające także poza aplikacją:** `CHECK`, `UNIQUE`, klucz obcy i `ON DELETE RESTRICT` są w bazie, więc obowiązują też dla `psql`, skryptów i innych klientów (sprawdzone surowym SQL). **Dlaczego poprawny zapis nie gwarantuje, że buforowana strona go pokaże:** zapis zmienia bazę, ale strona zbudowana lub zapisana w pamięci podręcznej nie wie o zmianie, dopóki nie zostanie unieważniona albo wyrenderowana ponownie; dlatego podstawa używa `connection()` i nie buforuje.
+
+### Źródła Lab08
+
+[Prisma ORM 7](https://www.prisma.io/docs/orm/v7), [Config API](https://www.prisma.io/docs/orm/reference/prisma-config-reference), [Seeding](https://www.prisma.io/docs/orm/prisma-migrate/workflows/seeding), [Transactions](https://www.prisma.io/docs/orm/prisma-client/queries/transactions), [Custom SQL in migrations](https://www.prisma.io/docs/orm/prisma-migrate/workflows/customizing-migrations), [obraz PostgreSQL](https://hub.docker.com/_/postgres), [Compose healthcheck / `--wait`](https://docs.docker.com/compose/how-tos/startup-order/), [`connection`](https://nextjs.org/docs/app/api-reference/functions/connection), [ograniczenia PostgreSQL](https://www.postgresql.org/docs/17/ddl-constraints.html).
 
 ## Trasy i kontrakt URL
 
@@ -83,7 +199,13 @@ app/
   components/NavLink.tsx            # komponent klienta (usePathname)
   components/Modal.tsx              # komponent klienta: <dialog>, router.back()
   components/ProductImageView.tsx   # wspólny widok obrazu (strona i modal)
-  lib/products.ts                   # server-only repozytorium + walidacja
+  lib/products.ts                   # server-only: repozytorium Prisma podpiete pod klienta aplikacji
+  lib/db.ts, prisma-product-repository.ts, in-memory-product-repository.ts
+  lib/product-types.ts, product-validation.ts, name-sort-key.ts   # typy, walidatory, klucz nazwy
+prisma/                             # schema.prisma, migrations/ (z wlasnym SQL), seed.ts
+scripts/set-amount.ts               # lokalna zmiana stanu produktu
+tests/integration/                  # testy na bazie *_test
+compose.yaml, .env.example, prisma.config.ts
   lib/product-queries.ts            # getProductByRawId: cache() w obrębie żądania
   lib/featured.ts                   # wybór trzech polecanych produktów
   lib/catalog-params.ts, product-id.ts, nav.ts, format.ts   # czyste moduły
@@ -253,11 +375,11 @@ Obrazy produktów: `public/images/{cpu,gpu,ram,disk}.webp`; logo: `public/logo.s
 
 - **Środowisko:** weryfikacja wykonana na Node.js v22.17.1, a nie na zalecanym 24 LTS (`.nvmrc` deklaruje 24).
 - **Zależności:** `npm audit` zgłasza 8 podatności (m.in. w przypiętym `next@16.3.8`); wersje nie są podnoszone zgodnie z zasadami labu.
-- **Dane:** tylko do odczytu; każde żądanie czyta i waliduje cały `products.json` (brak pamięci podręcznej między żądaniami; w obrębie żądania działa `cache()`), a `getProductById` szuka liniowo.
+- **Dane:** czytane z PostgreSQL przy każdym żądaniu (brak pamięci podręcznej między żądaniami; w obrębie żądania działa `cache()`); `products.json` służy tylko seedowi i testom. Jedyna operacja zapisu to lokalny skrypt `db:set-amount`.
 - **Katalog:** brak paginacji i wyszukiwania tekstowego; obraz jest linkiem do powiększenia, a nazwa do szczegółów; sztuczne opóźnienie 1 s w katalogu (pokazuje `loading.tsx`) pozostaje i wydłuża każdą zmianę filtrów.
 - **Widok braku produktu przy wejściu bezpośredniego:** w Next 16.3.8 HTML zawiera pustą powłokę błędu (status 404, `noindex`), a treść pojawia się po hydracji; treść komunikatu zależy więc od wykonania JavaScriptu po stronie klienta (nie testowano bez JS).
 - **Awaria metadanych:** przy awarii `generateMetadata` strumieniowana odpowiedź ma status 200, a użytkownik widzi widok błędu (bez tytułu strony).
-- **Koszyk i historia zamówień:** wyłącznie placeholdery; brak auth, API (`/api/...`) i bazy danych.
+- **Koszyk i historia zamówień:** wyłącznie placeholdery; brak auth i API (`/api/...`); baza zawiera na razie tylko kategorie i produkty.
 - **Testy:** jednostkowe (parametry, id, zapytania repozytorium, strona i `generateMetadata` z mockiem repozytorium); brak testów e2e/komponentów. Modal, panel i interakcje (Wstecz/Dalej, fokus, `aria-current`) sprawdzone ręcznie w przeglądarce.
 - **Klawiatura w modalu:** narzędzie przeglądarkowe nie dostarczało prawdziwych naciśnięć klawiszy do strony, więc Esc sprawdzono przez zdarzenie `cancel`, a pułapki fokusu (Tab) nie testowano - opieramy się na zachowaniu natywnego `<dialog>`. Ekran sprawdzony w wąskim oknie (ok. 444 px).
 - **Walidator danych:** `validateProduct`/`validateProducts` nadal działają przy odczycie, ale nie mają już osobnych testów (zakres testów ograniczono do scenariuszy z polecenia).

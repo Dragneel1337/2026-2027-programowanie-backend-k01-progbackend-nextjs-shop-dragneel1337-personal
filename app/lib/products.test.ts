@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { createProductRepository, type Product } from './products';
+import { createProductRepository } from './in-memory-product-repository';
+import type { Product } from './product-types';
 
 function makeProduct(overrides: Partial<Product> & { id: number }): Product {
   return {

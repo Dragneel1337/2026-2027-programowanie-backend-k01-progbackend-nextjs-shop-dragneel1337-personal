@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
+import { connection } from 'next/server';
 import ProductImageView from '../../../components/ProductImageView';
 import { getProductByRawId } from '../../../lib/product-queries';
 
@@ -9,6 +10,7 @@ type ProductImagePageProps = {
 };
 
 export async function generateMetadata({ params }: Readonly<ProductImagePageProps>): Promise<Metadata> {
+  await connection();
   const { id } = await params;
   const product = await getProductByRawId(id);
   if (product === null) {
@@ -18,6 +20,7 @@ export async function generateMetadata({ params }: Readonly<ProductImagePageProp
 }
 
 export default async function ProductImagePage({ params }: Readonly<ProductImagePageProps>) {
+  await connection();
   const { id } = await params;
   const product = await getProductByRawId(id);
   if (product === null) {

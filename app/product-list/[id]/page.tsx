@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import Image from 'next/image';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
+import { connection } from 'next/server';
 import { formatDate, formatPrice, formatStock, TYPE_LABELS } from '../../lib/format';
 import { getProductByRawId } from '../../lib/product-queries';
 
@@ -10,6 +11,7 @@ type ProductPageProps = {
 };
 
 async function readProduct(params: ProductPageProps['params']) {
+  await connection();
   const { id } = await params;
   return getProductByRawId(id);
 }

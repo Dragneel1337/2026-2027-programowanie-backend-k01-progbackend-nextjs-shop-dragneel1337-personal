@@ -15,6 +15,10 @@ vi.mock('next/navigation', () => ({
   notFound: mocks.notFound,
 }));
 
+vi.mock('next/server', () => ({
+  connection: vi.fn(async () => undefined),
+}));
+
 import ProductPage, { generateMetadata } from './page';
 
 function params(id: string) {

@@ -1,9 +1,11 @@
 import Image from 'next/image';
 import Link from 'next/link';
+import { connection } from 'next/server';
 import { formatPrice } from '../../../lib/format';
 import { getFeaturedProducts } from '../../../lib/featured';
 
 export default async function FeaturedProducts() {
+  await connection();
   const products = await getFeaturedProducts();
 
   return (

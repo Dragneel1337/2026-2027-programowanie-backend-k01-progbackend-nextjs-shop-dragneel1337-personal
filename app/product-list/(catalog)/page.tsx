@@ -1,5 +1,6 @@
 import Image from 'next/image';
 import Link from 'next/link';
+import { connection } from 'next/server';
 import {
   parseCatalogSearchParams,
   toRepositoryCriteria,
@@ -14,6 +15,7 @@ type ProductListPageProps = {
 };
 
 export default async function ProductListPage({ searchParams }: Readonly<ProductListPageProps>) {
+  await connection();
   const { state, warnings } = parseCatalogSearchParams(await searchParams);
   const products = await productRepository.getProducts(toRepositoryCriteria(state));
 
