@@ -100,7 +100,7 @@ for (let i = 1; i <= 100; i++) {
   });
 }
 
-const dirPath = join(process.cwd(), './app/data');
+const dirPath = join(process.cwd(), 'prisma', 'data');
 if (!existsSync(dirPath)) {
   mkdirSync(dirPath, { recursive: true });
 }

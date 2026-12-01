@@ -7,7 +7,7 @@ const mocks = vi.hoisted(() => ({
   }),
 }));
 
-vi.mock('../../lib/products', () => ({
+vi.mock('@/app/lib/products', () => ({
   productRepository: { getProductById: mocks.getProductById, getProducts: vi.fn() },
 }));
 
@@ -19,7 +19,7 @@ vi.mock('next/server', () => ({
   connection: vi.fn(async () => undefined),
 }));
 
-import ProductPage, { generateMetadata } from './page';
+import ProductPage, { generateMetadata } from '@/app/product-list/[id]/page';
 
 function params(id: string) {
   return { params: Promise.resolve({ id }) };

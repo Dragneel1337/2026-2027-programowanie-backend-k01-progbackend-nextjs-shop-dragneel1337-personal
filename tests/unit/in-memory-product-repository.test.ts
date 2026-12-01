@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { createProductRepository } from './in-memory-product-repository';
-import type { Product } from './product-types';
+import { createProductRepository } from '../support/in-memory-product-repository';
+import type { Product } from '@/app/lib/product-types';
 
 function makeProduct(overrides: Partial<Product> & { id: number }): Product {
   return {
@@ -67,6 +67,18 @@ describe('zapytania repozytorium bez mutowania danych wejściowych', () => {
     const result = await repo.getProducts({ type: 'gpu', stock: 'available', sort: 'newest' });
 
     expect(result.map((p) => p.id)).toEqual([3]);
+  });
+
+  it('ucina wynik do limitu po sortowaniu', async () => {
+    const { repo } = frozenRepo([
+      makeProduct({ id: 1, date: '2026-01-01T00:00:00.000Z' }),
+      makeProduct({ id: 2, date: '2026-03-01T00:00:00.000Z' }),
+      makeProduct({ id: 3, date: '2026-02-01T00:00:00.000Z' }),
+    ]);
+
+    const result = await repo.getProducts({ sort: 'newest', limit: 2 });
+
+    expect(result.map((p) => p.id)).toEqual([2, 3]);
   });
 
   it('dla kombinacji bez wyników zwraca pustą tablicę', async () => {

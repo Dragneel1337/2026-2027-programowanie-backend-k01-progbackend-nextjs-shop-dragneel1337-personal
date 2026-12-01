@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createPrismaProductRepository } from '../../app/lib/prisma-product-repository';
+import { createPrismaProductRepository } from '@/app/lib/prisma-product-repository';
 import { createPrisma, resolveTestDatabase, withDatabaseName } from './helpers';
 
 describe('niedostepna baza', () => {

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type pg from 'pg';
-import { createPrismaProductRepository } from '../../app/lib/prisma-product-repository';
+import { createPrismaProductRepository } from '@/app/lib/prisma-product-repository';
 import {
   createPrisma,
   insertCategories,

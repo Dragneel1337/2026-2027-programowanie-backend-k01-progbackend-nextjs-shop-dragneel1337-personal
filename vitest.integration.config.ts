@@ -1,13 +1,8 @@
-import path from 'node:path';
 import { defineConfig } from 'vitest/config';
+import { sharedResolve } from './vitest.shared';
 
 export default defineConfig({
-  resolve: {
-    alias: {
-      'server-only': path.resolve(import.meta.dirname, 'app/lib/_mocks/server-only.ts'),
-      '@': path.resolve(import.meta.dirname),
-    },
-  },
+  resolve: sharedResolve,
   test: {
     environment: 'node',
     include: ['tests/integration/**/*.test.ts'],

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseProductId } from './product-id';
+import { parseProductId } from '@/app/lib/product-id';
 
 describe('walidacja identyfikatora produktu', () => {
   it.each([

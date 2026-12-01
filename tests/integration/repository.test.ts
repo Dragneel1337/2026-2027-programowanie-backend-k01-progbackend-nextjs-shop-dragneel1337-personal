@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createProductRepository } from '../../app/lib/in-memory-product-repository';
-import { createPrismaProductRepository } from '../../app/lib/prisma-product-repository';
-import type { Product, ProductCriteria } from '../../app/lib/product-types';
+import { createProductRepository } from '../support/in-memory-product-repository';
+import { createPrismaProductRepository } from '@/app/lib/prisma-product-repository';
+import type { Product, ProductCriteria } from '@/app/lib/product-types';
 import {
   createPrisma,
   insertCategories,
@@ -59,6 +59,18 @@ describe('repozytorium Prisma', () => {
 
   it('zwraca pusty wynik, gdy nic nie pasuje', async () => {
     expect(await repository.getProducts({ type: 'disk', stock: 'unavailable', sort: 'name' })).toEqual([]);
+  });
+
+  it('ogranicza liczbe wynikow po sortowaniu, bez zmiany kolejnosci', async () => {
+    expect(ids(await repository.getProducts({ sort: 'newest', limit: 3 }))).toEqual([5, 6, 3]);
+    expect(ids(await repository.getProducts({ stock: 'available', sort: 'newest', limit: 2 }))).toEqual([5, 6]);
+    expect(ids(await repository.getProducts({ sort: 'name', limit: 100 }))).toEqual([1, 2, 5, 3, 4, 7, 8, 6]);
+  });
+
+  it('odrzuca nieprawidlowy limit zamiast zmieniac kierunek lub zakres wyniku', async () => {
+    for (const limit of [0, -1, 1.5, Number.NaN, 2147483648]) {
+      await expect(repository.getProducts({ limit }), String(limit)).rejects.toThrow(RangeError);
+    }
   });
 
   it('daje te same wyniki co adapter pamieciowy dla wszystkich kombinacji kryteriow', async () => {

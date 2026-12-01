@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_CATALOG_STATE, parseCatalogSearchParams } from './catalog-params';
+import { DEFAULT_CATALOG_STATE, parseCatalogSearchParams } from '@/app/lib/catalog-params';
 
 describe('interpretacja parametrów katalogu', () => {
   it('akceptuje poprawną kombinację', () => {

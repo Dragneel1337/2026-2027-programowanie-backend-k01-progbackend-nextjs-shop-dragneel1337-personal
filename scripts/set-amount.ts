@@ -1,6 +1,6 @@
 import 'dotenv/config';
 import { PrismaPg } from '@prisma/adapter-pg';
-import { PrismaClient } from '../lib/generated/prisma/client';
+import { PrismaClient } from '../generated/prisma/client';
 import { MAX_PRODUCT_ID, parseProductId } from '../app/lib/product-id';
 
 const MAX_AMOUNT = 2147483647;

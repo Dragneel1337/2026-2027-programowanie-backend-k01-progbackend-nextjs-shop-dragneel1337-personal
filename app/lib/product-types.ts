@@ -18,6 +18,7 @@ export interface ProductCriteria {
   type?: ProductType;
   stock?: 'available' | 'unavailable';
   sort?: 'name' | 'newest';
+  limit?: number;
 }
 
 export interface ProductRepository {

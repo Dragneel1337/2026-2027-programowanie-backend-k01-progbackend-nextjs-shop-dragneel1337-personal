@@ -1,4 +1,4 @@
-import type { Prisma, PrismaClient } from '@/lib/generated/prisma/client';
+import type { Prisma, PrismaClient } from '@/generated/prisma/client';
 import { PRODUCT_TYPES } from './catalog-params';
 import { MAX_INT } from './product-validation';
 import type { Product, ProductCriteria, ProductRepository, ProductType } from './product-types';
@@ -58,13 +58,21 @@ function buildOrderBy(criteria: ProductCriteria): Prisma.ProductOrderByWithRelat
   return [{ id: 'asc' }];
 }
 
+function assertValidLimit(limit: number | undefined): void {
+  if (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 1 || limit > MAX_INT)) {
+    throw new RangeError(`Invalid limit: ${limit}`);
+  }
+}
+
 export function createPrismaProductRepository(prisma: PrismaClient): ProductRepository {
   return {
     async getProducts(criteria: ProductCriteria): Promise<Product[]> {
+      assertValidLimit(criteria.limit);
       const rows = await prisma.product.findMany({
         where: buildWhere(criteria),
         orderBy: buildOrderBy(criteria),
         select: productSelect,
+        ...(criteria.limit === undefined ? {} : { take: criteria.limit }),
       });
       return rows.map(toProduct);
     },

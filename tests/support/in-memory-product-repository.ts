@@ -1,5 +1,5 @@
-import { computeNameSortKey } from './name-sort-key';
-import type { Product, ProductCriteria, ProductRepository } from './product-types';
+import { computeNameSortKey } from '@/app/lib/name-sort-key';
+import type { Product, ProductCriteria, ProductRepository } from '@/app/lib/product-types';
 
 const EMPTY_KEY = Buffer.alloc(0);
 
@@ -36,7 +36,8 @@ export function createProductRepository(load: () => readonly Product[]): Product
         return a.product.id - b.product.id;
       });
 
-      return decorated.map((item) => item.product);
+      const sorted = decorated.map((item) => item.product);
+      return criteria.limit === undefined ? sorted : sorted.slice(0, criteria.limit);
     },
 
     async getProductById(id: number): Promise<Product | null> {

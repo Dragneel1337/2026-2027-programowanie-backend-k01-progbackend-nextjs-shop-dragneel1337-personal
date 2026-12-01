@@ -1,14 +1,14 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { computeNameSortKey } from '../../app/lib/name-sort-key';
-import { validateProducts } from '../../app/lib/product-validation';
+import { computeNameSortKey } from '@/app/lib/name-sort-key';
+import { validateProducts } from '@/app/lib/product-validation';
 import { createPrisma, resetData, resolveTestDatabase, runTsx } from './helpers';
 
 const database = resolveTestDatabase();
 const prisma = createPrisma(database.url);
 const source = validateProducts(
-  JSON.parse(readFileSync(path.resolve(import.meta.dirname, '..', '..', 'app', 'data', 'products.json'), 'utf-8')),
+  JSON.parse(readFileSync(path.resolve(import.meta.dirname, '..', '..', 'prisma', 'data', 'products.json'), 'utf-8')),
 );
 
 async function snapshot() {

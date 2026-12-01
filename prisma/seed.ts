@@ -2,7 +2,7 @@ import 'dotenv/config';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { PrismaPg } from '@prisma/adapter-pg';
-import { PrismaClient } from '../lib/generated/prisma/client';
+import { PrismaClient } from '../generated/prisma/client';
 import { PRODUCT_TYPES, type ProductType } from '../app/lib/catalog-params';
 import { computeNameSortKey } from '../app/lib/name-sort-key';
 import { validateProducts } from '../app/lib/product-validation';
@@ -35,7 +35,7 @@ async function main(): Promise<void> {
     throw new Error('DATABASE_URL is not set');
   }
 
-  const filePath = path.join(process.cwd(), 'app', 'data', 'products.json');
+  const filePath = path.join(process.cwd(), 'prisma', 'data', 'products.json');
   const products = validateProducts(JSON.parse(readFileSync(filePath, 'utf-8')));
 
   const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString }) });

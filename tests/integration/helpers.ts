@@ -3,8 +3,8 @@ import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { PrismaPg } from '@prisma/adapter-pg';
 import pg from 'pg';
-import { PrismaClient } from '../../lib/generated/prisma/client';
-import { computeNameSortKey } from '../../app/lib/name-sort-key';
+import { PrismaClient } from '@/generated/prisma/client';
+import { computeNameSortKey } from '@/app/lib/name-sort-key';
 
 const root = path.resolve(import.meta.dirname, '..', '..');
 
