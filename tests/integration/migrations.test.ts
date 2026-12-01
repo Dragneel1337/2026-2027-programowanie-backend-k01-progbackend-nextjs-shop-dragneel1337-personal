@@ -51,6 +51,19 @@ describe('migracje na pustej bazie', () => {
           'Verification_pkey',
           'Session_userId_fkey',
           'Account_userId_fkey',
+          'Order_pkey',
+          'OrderItem_pkey',
+          'Order_userId_fkey',
+          'OrderItem_orderId_fkey',
+          'OrderItem_productId_fkey',
+          'order_number_format',
+          'order_request_key_length',
+          'order_total_nonnegative',
+          'order_item_count_positive',
+          'orderitem_quantity_range',
+          'orderitem_unit_price_nonnegative',
+          'orderitem_line_total_exact',
+          'orderitem_snapshot_not_blank',
         ]),
       );
 
@@ -66,6 +79,9 @@ describe('migracje na pustej bazie', () => {
           'Cart_userId_key',
           'Session_token_key',
           'CartItem_cartId_productId_key',
+          'Order_number_key',
+          'Order_userId_requestKey_key',
+          'OrderItem_orderId_productId_key',
         ]),
       );
     } finally {

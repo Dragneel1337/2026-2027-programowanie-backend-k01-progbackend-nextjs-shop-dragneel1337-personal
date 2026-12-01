@@ -102,7 +102,7 @@ export async function assertTestConnection(prisma: PrismaClient): Promise<void> 
 
 export async function resetData(prisma: PrismaClient): Promise<void> {
   await assertTestConnection(prisma);
-  await prisma.$executeRaw`TRUNCATE TABLE "CartItem", "Cart", "Session", "Account", "Verification", "User", "Product", "Category" RESTART IDENTITY CASCADE`;
+  await prisma.$executeRaw`TRUNCATE TABLE "OrderItem", "Order", "CartItem", "Cart", "Session", "Account", "Verification", "User", "Product", "Category" RESTART IDENTITY CASCADE`;
 }
 
 export const CATEGORY_CODES = ['cpu', 'gpu', 'ram', 'disk'] as const;

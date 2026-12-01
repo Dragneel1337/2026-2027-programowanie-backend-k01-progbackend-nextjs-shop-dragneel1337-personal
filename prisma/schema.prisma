@@ -15,20 +15,21 @@ model Category {
 }
 
 model Product {
-  id          Int        @id
-  code        String     @unique
+  id          Int         @id
+  code        String      @unique
   name        String
   description String
   image       String
   price       Int
   amount      Int
-  date        DateTime   @db.Timestamptz(3)
-  nameSortKey String     @db.Text
+  date        DateTime    @db.Timestamptz(3)
+  nameSortKey String      @db.Text
   categoryId  Int
-  category    Category   @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  category    Category    @relation(fields: [categoryId], references: [id], onDelete: Restrict)
   cartItems   CartItem[]
-  createdAt   DateTime   @default(now()) @db.Timestamptz(3)
-  updatedAt   DateTime   @updatedAt @db.Timestamptz(3)
+  orderItems  OrderItem[]
+  createdAt   DateTime    @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime    @updatedAt @db.Timestamptz(3)
 
   @@index([categoryId, nameSortKey, id])
   @@index([categoryId, date(sort: Desc), id])
@@ -37,14 +38,15 @@ model Product {
 }
 
 model User {
-  id            String   @id
+  id            String    @id
   name          String
-  email         String   @unique
-  emailVerified Boolean  @default(false)
+  email         String    @unique
+  emailVerified Boolean   @default(false)
   image         String?
-  createdAt     DateTime @default(now()) @db.Timestamptz(3)
-  updatedAt     DateTime @updatedAt @db.Timestamptz(3)
+  createdAt     DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime  @updatedAt @db.Timestamptz(3)
   cart          Cart?
+  orders        Order[]
   sessions      Session[]
   accounts      Account[]
 }
@@ -113,5 +115,37 @@ model CartItem {
   updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
   @@unique([cartId, productId])
+  @@index([productId])
+}
+
+model Order {
+  id         Int         @id @default(autoincrement())
+  number     String      @unique
+  requestKey String
+  userId     String
+  user       User        @relation(fields: [userId], references: [id], onDelete: Restrict)
+  total      BigInt
+  itemCount  Int
+  items      OrderItem[]
+  createdAt  DateTime    @default(now()) @db.Timestamptz(3)
+
+  @@unique([userId, requestKey])
+  @@index([userId, createdAt(sort: Desc), id(sort: Desc)])
+}
+
+model OrderItem {
+  id          Int      @id @default(autoincrement())
+  orderId     Int
+  order       Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  productId   Int?
+  product     Product? @relation(fields: [productId], references: [id], onDelete: SetNull)
+  productCode String
+  productName String
+  unitPrice   Int
+  quantity    Int
+  lineTotal   BigInt
+
+  @@unique([orderId, productId])
+  @@index([orderId])
   @@index([productId])
 }

@@ -117,8 +117,8 @@ Wynik porównania przed/po drugim seedzie (baza lokalna): przed seedem 0 kategor
 
 | Polecenie | Zakres |
 |---|---|
-| `npm run test` | 208 testów jednostkowych w 9 plikach (`tests/unit`: parametry URL, ID, adapter pamięciowy, strona szczegółów z mockiem, walidacja koszyka, sumy, ścieżka powrotu, konfiguracja auth, akcje koszyka) |
-| `npm run test:integration` | 83 testy na bazie `computer_shop_test` (9 plików w `tests/integration`); `globalSetup` sprawdza nazwę bazy (`*_test`, różna od bazy aplikacji), odtwarza ją od zera i stosuje `migrate deploy` |
+| `npm run test` | 259 testów jednostkowych w 11 plikach (`tests/unit`: parametry URL, ID, adapter pamięciowy, strona szczegółów z mockiem, walidacja koszyka, sumy, ścieżka powrotu, konfiguracja auth, akcje koszyka, walidacja i akcja zamówień) |
+| `npm run test:integration` | 128 testów na bazie `computer_shop_test` (9 plików w `tests/integration`); `globalSetup` sprawdza nazwę bazy (`*_test`, różna od bazy aplikacji), odtwarza ją od zera i stosuje `migrate deploy` |
 
 Testy integracyjne: migracje na pustej bazie (osobna świeża baza, sprawdzenie ograniczeń, UNIQUE, FK, `COLLATE "C"`, brak oczekujących migracji), dwukrotny seed (4 kategorie, 100 produktów, identyczny stan, brak duplikatów, zachowane ID/kody/ceny/stany/daty z ms), repozytorium (filtry łączone, pusty wynik, stan zero, brak ID, ID spoza zakresu, data z milisekundami, zgodność z adapterem pamięciowym), ograniczenia przez surowy SQL z pominięciem walidatora i ORM (ujemna cena i stan, `id <= 0`, zły format kodu, pusta nazwa, duplikat kodu i ID, nieistniejąca kategoria, nieznany kod kategorii, blokada usunięcia kategorii z produktami), trwałość zmiany stanu (odczyt innym klientem) i odrzucenie wartości ujemnej, niedostępna baza (odrzucony Promise). Koszyk (`cart.test.ts`): domyślne wartości użytkownika, unikalny e-mail i wymagana nazwa, jeden koszyk na użytkownika, koszyk nieistniejącego użytkownika, powtórzona para koszyk-produkt, ilość 0/-1/100 odrzucona (także przy `UPDATE`) a 1 i 99 przyjęte, nieistniejący produkt, kaskadowe usunięcie pozycji wraz z koszykiem i koszyka wraz z użytkownikiem, blokada usunięcia produktu z koszyka, odczyt koszyka z produktami przez Prisma; seed: fikcyjne konto i koszyk bez duplikatów po dwóch uruchomieniach.
 
@@ -199,15 +199,15 @@ Wynik to zamknięty kontrakt `{ ok: true, quantity } | { ok: false, code, messag
 - Moduły danych mają `server-only`; mutacje są w osobnym module `'use server'`, a komponenty klienckie (`AddToCartButton`, `CartLineRow`) importują tylko akcje. Brak `getAllUsersWithCarts` i `transferCart`; `proxy.ts` nie jest używany (nie zastępuje kontroli w funkcjach). Nie ma globalnego stanu bieżącego użytkownika ani wspólnego cache prywatnych wyników; do klienta trafiają tylko pola widoku (bez tokenów OAuth, tokenu sesji i rekordów auth).
 - Ochrona mutacji: Server Actions wymagają `POST` i mają wbudowane porównanie `Origin` z hostem w Next.js; dodatkowo każda akcja wymaga ważnej sesji z bazy. Ukryty przycisk nie jest zabezpieczeniem: dla `amount = 0` przycisku nie ma, ale serwer i tak odmawia.
 - Powrót po logowaniu: `safeReturnPath` (`app/lib/return-path.ts`) przepuszcza tylko znane ścieżki aplikacji (`/basket`, `/about`, `/order-history`, `/product-list`, `/product-list/<id>`), domyślnie `/basket`; zewnętrzne URL-e są odrzucane.
-- Interfejs: nawigacja (`AuthNav`, komponent serwerowy w `Suspense`) pokazuje przycisk logowania albo nazwę użytkownika i wylogowanie na podstawie sesji serwera; `SignInButton` używa `authClient.signIn.social({ provider: 'github' })`, `SignOutButton` używa `authClient.signOut()` i `router.refresh()`. Wylogowanie unieważnia sesję, ale nie usuwa koszyka; ponowne zalogowanie tego samego użytkownika przywraca jego koszyk. `/order-history` pozostaje placeholderem, a przycisk checkoutu na `/basket` jest nieaktywny z opisem.
+- Interfejs: nawigacja (`AuthNav`, komponent serwerowy w `Suspense`) pokazuje przycisk logowania albo nazwę użytkownika i wylogowanie na podstawie sesji serwera; `SignInButton` używa `authClient.signIn.social({ provider: 'github' })`, `SignOutButton` używa `authClient.signOut()` i `router.refresh()`. Wylogowanie unieważnia sesję, ale nie usuwa koszyka; ponowne zalogowanie tego samego użytkownika przywraca jego koszyk. Przycisk checkoutu na `/basket` jest nieaktywny dla pustego koszyka i pozycji ponad stan (opis w sekcji rozszerzeń).
 
 ### Testy Lab09
 
 | Polecenie | Wynik |
 |---|---|
 | `npm run lint`, `npx tsc --noEmit` | bez błędów |
-| `npm test` | 208 testów w 9 plikach |
-| `npm run test:integration` | 83 testy w 9 plikach (baza `computer_shop_test`) |
+| `npm test` | 259 testów w 11 plikach |
+| `npm run test:integration` | 128 testów w 12 plikach (baza `computer_shop_test`) |
 | `npm run build` | OK; wszystkie trasy jako dynamiczne (`ƒ`), w tym `/api/auth/[...all]` |
 
 Najważniejsze testy:
@@ -247,16 +247,58 @@ Wymaga dwóch rzeczywistych kont GitHub w osobnych profilach przeglądarki, wers
 
 [Better Auth: instalacja](https://www.better-auth.com/docs/installation), [adapter Prisma](https://www.better-auth.com/docs/adapters/prisma), [integracja z Next.js](https://www.better-auth.com/docs/integrations/next), [GitHub](https://www.better-auth.com/docs/authentication/github), [CLI](https://www.better-auth.com/docs/concepts/cli), [model danych](https://www.better-auth.com/docs/concepts/database), [sesje](https://www.better-auth.com/docs/concepts/session-management), [zabezpieczenia](https://www.better-auth.com/docs/reference/security), [wydanie 1.7.7](https://github.com/better-auth/better-auth/releases), [rejestracja OAuth App](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/creating-an-oauth-app), [uwierzytelnianie i autoryzacja w Next.js](https://nextjs.org/docs/app/guides/authentication), [`use server`](https://react.dev/reference/rsc/use-server), [`revalidatePath`](https://nextjs.org/docs/app/api-reference/functions/revalidatePath), [relacje Prisma](https://www.prisma.io/docs/orm/prisma-schema/data-model/relations), [transakcje Prisma](https://www.prisma.io/docs/orm/prisma-client/queries/transactions), [`INSERT ... ON CONFLICT`](https://www.postgresql.org/docs/17/sql-insert.html), [ograniczenia PostgreSQL](https://www.postgresql.org/docs/17/ddl-constraints.html).
 
+### Rozszerzenia Lab09: checkout transakcyjny i historia użytkownika
+
+Migracja `20261201154628_checkout_history` (po `auth_cart`, wcześniejszych migracji nie edytowano; `CHECK` dopisane w SQL przed zastosowaniem).
+
+| Model / pole | Typ w bazie | Uwagi |
+|---|---|---|
+| `Order.number` | `text`, UNIQUE, `CHECK (number ~ '^ZAM-[0-9]{8,}$')` | numer `ZAM-` + identyfikator z sekwencji uzupełniony zerami, nadawany w tym samym `INSERT` (`nextval`), więc bez kolizji i ponowień |
+| `Order.requestKey` | `text`, `CHECK (char_length BETWEEN 8 AND 64)`, UNIQUE `(userId, requestKey)` | klucz idempotencji; unikalny w obrębie użytkownika |
+| `Order.userId` | FK -> `User.id` `ON DELETE RESTRICT` | historii nie kasuje usunięcie konta; użytkownika z zamówieniami trzeba zarchiwizować, a nie usunąć |
+| `Order.total` | `bigint`, `CHECK (total >= 0)` | suma w groszach poza zakresem `Int` (do 99 szt. produktu po 2 147 483 647 gr przekracza 32 bity); do JS przez `toSafeNumber` |
+| `Order.itemCount` | `integer`, `CHECK (itemCount > 0)` | |
+| `OrderItem.orderId` | FK -> `Order.id` `ON DELETE CASCADE` | |
+| `OrderItem.productId` | `integer` NULL, FK -> `Product.id` `ON DELETE SET NULL` | produkt można usunąć, pozycja zostaje ze snapshotem |
+| `OrderItem.productCode`, `productName` | `text`, `CHECK (btrim <> '')` | snapshot kodu i nazwy |
+| `OrderItem.unitPrice` | `integer`, `CHECK (>= 0)` | cena jednostkowa w groszach z chwili zakupu |
+| `OrderItem.quantity` | `integer`, `CHECK (BETWEEN 1 AND 99)` | |
+| `OrderItem.lineTotal` | `bigint`, `CHECK (lineTotal = unitPrice * quantity)` | baza pilnuje spójności wartości pozycji |
+| `(orderId, productId)` | UNIQUE | brak duplikatu produktu w zamówieniu |
+
+Suma zamówienia musi równać się sumie pozycji, ale `CHECK` nie czyta innych tabel; zgodność zapewnia transakcja i sprawdza ją test integracyjny.
+
+**Checkout** (`checkout(userId, requestKey)` w [`app/lib/order-repository.ts`](app/lib/order-repository.ts), Server Action `checkoutAction` w [`app/lib/order-actions.ts`](app/lib/order-actions.ts)). Z formularza przychodzi wyłącznie `requestKey`; właściciel pochodzi z `getCurrentUserId()`, a ceny, ilości i sumy z bazy. Jedna transakcja (`READ COMMITTED` z blokadami wierszy):
+
+1. `SELECT ... FROM "Cart" WHERE "userId" = $1 FOR UPDATE`: blokada koszyka właściciela. Serializuje równoległe checkouty tego samego użytkownika oraz `addProduct`, który też modyfikuje wiersz koszyka.
+2. Jeśli zamówienie z tym `(userId, requestKey)` już istnieje, zwracane jest ono (`replayed: true`), bez żadnej zmiany. Sprawdzenie następuje po blokadzie, więc równoległe powtórzenia widzą wynik pierwszego.
+3. Pozycje koszyka `ORDER BY productId FOR UPDATE` (blokada przeciw `setQuantity` i `removeItem`). Stała kolejność produktów zapobiega zakleszczeniom przy zakupach o wspólnych produktach.
+4. Dla każdej pozycji `UPDATE "Product" SET amount = amount - q WHERE id = $ AND amount >= q RETURNING price, code, name`. Warunkowe zmniejszenie jest atomowe, a snapshot (cena, kod, nazwa) pochodzi z tego samego, zablokowanego wiersza. Przy `0` zmienionych wierszy cała transakcja jest wycofywana (`OUT_OF_STOCK`, bez częściowych zmian).
+5. `INSERT INTO "Order" ... ON CONFLICT ("userId", "requestKey") DO NOTHING RETURNING` (zabezpieczenie przed wyścigiem klucza), pozycje przez `createMany`, a potem usunięcie pozycji koszyka. Sam wiersz koszyka zostaje.
+
+Wyniki kontrolowane: `EMPTY_CART`, `OUT_OF_STOCK` (z `productId`), sukces z przekierowaniem do `/order-history`; błędy bazy trafiają do logu i zwracają `INTERNAL` bez surowego komunikatu. Redirect jest wywoływany poza `try`/`catch`. Klucz generuje serwer przy renderze `/basket` (`randomUUID()`), więc ponowne wysłanie tego samego formularza (dwuklik, powtórzenie żądania) nie tworzy drugiego zamówienia; nowy render daje nowy klucz. Odrzucone zamówienie nie zużywa klucza (transakcja jest wycofywana).
+
+**Dwa zakupy ostatniej sztuki:** drugi `UPDATE` czeka na blokadę wiersza produktu, po zatwierdzeniu pierwszej transakcji ponownie ocenia `amount >= q`, nie spełnia go i kończy się odrzuceniem; zamówienie i koszyk przegranego pozostają niezmienione. Platność nie jest realizowana.
+
+**Historia użytkownika** (`/order-history`, `/order-history/[id]`, [`app/lib/order-queries.ts`](app/lib/order-queries.ts)): `listOrders` i `getOrder` filtrują po `userId` z sesji (`where: { id, userId }`), więc cudze i nieistniejące zamówienie dają ten sam `not-found`. Lista jest stronicowana (10 na stronę, `?page=`, niepoprawny numer to 404) i posortowana od najnowszego. Wartości pochodzą z kolumn zamówienia i snapshotu pozycji, a nie z `Product`, więc zmiana ceny lub nazwy, a także usunięcie produktu (`SetNull`) nie zmieniają historii. Bez sesji widok pokazuje przycisk logowania.
+
+Testy:
+- `tests/integration/order-repository.test.ts`: snapshot, suma w `bigint`, pusty koszyk, brak stanu (stan i koszyk bez zmian), cena z chwili zakupu, idempotencja (powtórka, nowa zawartość koszyka, klucz per użytkownik, klucz nie jest zużywany przy odrzuceniu), historia (tylko własne, kolejność, strony, podmiana `id` na zamówienie B, niezmienność po zmianie ceny/nazwy i po usunięciu produktu), ograniczenia SQL z pominięciem walidatora (numer, klucz, ujemne wartości, ilość 0 i 100, niespójna wartość pozycji, puste snapshoty, duplikaty, `RESTRICT` użytkownika, kaskada pozycji).
+- `tests/integration/order-concurrency.test.ts`: dwóch kupujących ostatnią sztukę (12 powtórzeń: dokładnie jedno zamówienie, stan `0`), sześciu kupujących po 2 sztuki ze stanem 5 (dokładnie dwa zamówienia), przeciwna kolejność produktów (10 powtórzeń bez zakleszczeń), pięć równoległych powtórzeń tego samego klucza (jedno zamówienie, jedno zmniejszenie stanu), różne klucze dla tego samego koszyka, `setQuantity` i `addProduct` równolegle z checkoutem (ilość w zamówieniu zgodna ze zmniejszeniem stanu).
+- `tests/integration/order-session.test.ts` (prawdziwy Better Auth): checkout i odczyt historii z cookie A, ignorowanie `userId` z formularza, bez sesji, z fałszywym cookie, po unieważnieniu i wygaśnięciu sesji, niepoprawny klucz, awaria bazy (`INTERNAL`), podmiana `id` zamówienia B, powrót po ponownym zalogowaniu.
+- Testy jednostkowe: `tests/unit/order-validation.test.ts` i `tests/unit/order-actions.test.ts`.
+
 ### Ograniczenia Lab09
 
 - Logowanie tylko przez GitHub (bez e-maila i hasła); błąd OAuth obsługuje domyślna strona Better Auth.
 - Nawigacja czyta sesję na serwerze, więc wszystkie strony oparte na layoucie (także `/`, `/about`) są renderowane dynamicznie (`ƒ`), a nie statycznie; zachowanie publicznego katalogu się nie zmieniło.
 - Brak automatycznych testów e2e z prawdziwym przepływem OAuth (callback GitHuba); sesje w testach powstają przez API biblioteki z logowaniem e-mail istniejącym tylko w teście.
-- Koszyk nie rezerwuje towaru; stan może się zmienić po dodaniu, a checkout (zamówienie ze snapshotem cen i zmniejszeniem stanu) nie jest zaimplementowany; `/order-history` to placeholder.
+- Koszyk nie rezerwuje towaru; stan może się zmienić po dodaniu, a dostępność jest sprawdzana dopiero w checkoucie (sekcja rozszerzeń). Płatności nie ma, a zamówienia nie można anulować ani zwrócić do koszyka.
+- Klucz idempotencji pochodzi z renderu `/basket`; nieaktualna karta z kluczem użytego już zamówienia zwróci to zamówienie zamiast kupić nową zawartość koszyka. Konto z zamówieniami nie może zostać usunięte (`RESTRICT`).
 - Brak własnego limitowania żądań do akcji koszyka (poza domyślnymi mechanizmami Better Auth dla jego endpointów) i brak `proxy.ts`.
 - Cookies sesji nie mają flagi `Secure` przy `http://localhost`; w produkcyjnym HTTPS biblioteka ustawia je jako bezpieczne.
 - Lokalnie użyto Node.js v26.13.1, a nie 24 LTS; instalacja skryptów `prisma`, `@prisma/engines` i `esbuild` jest blokowana przez npm 11 (CLI działa bez nich).
-- Rozszerzenia z rozdziału 10 (checkout, historia, sesje wielourządzeniowe, zapis współbieżny) nie zostały wykonane; test równoległego `addProduct` z części podstawowej jest wykonany.
+- Rozszerzenia z rozdziału 10: wykonane checkout transakcyjny i historia użytkownika; sesje na wielu urządzeniach i pogłębiony zapis współbieżny (`setQuantity`/`removeItem`) nie zostały wykonane (test równoległego `addProduct` z części podstawowej i testy współbieżności checkoutu są wykonane).
 - PR `lab09` do `main` nie został utworzony (brak GitHuba po stronie narzędzi); gałąź lokalna `lab09` zawiera commity.
 
 ## Trasy i kontrakt URL
@@ -268,7 +310,8 @@ Wymaga dwóch rzeczywistych kont GitHub w osobnych profilach przeglądarki, wers
 | `/product-list/[id]` | Szczegóły produktu (dynamiczny); błędne/nieznane id -> widok braku produktu |
 | `/product-list/[id]/image` | Pełna strona z powiększonym obrazem (wejście bezpośrednie, odświeżenie); z poziomu katalogu i szczegółów ta sama trasa otwiera się jako modal |
 | `/basket` | Własny koszyk zalogowanego użytkownika (dynamiczny); bez sesji czytelny widok z przyciskiem logowania |
-| `/order-history` | Placeholder ("nie zostało jeszcze zaimplementowane") |
+| `/order-history` | Własne zamówienia zalogowanego użytkownika (10 na stronę, `?page=N`); bez sesji przycisk logowania; niepoprawny `page` to 404 |
+| `/order-history/<id>` | Szczegóły własnego zamówienia ze snapshotem pozycji; cudze, nieistniejące i niepoprawne `id` to 404 |
 | `/api/auth/[...all]` | Endpointy Better Auth (logowanie GitHub, callback, sesja, wylogowanie) |
 | `/about` | Informacja o sklepie |
 | inne | Główny `app/not-found.tsx` z linkiem powrotu |
@@ -318,7 +361,11 @@ app/
   lib/cart-repository.ts, cart-queries.ts, cart-actions.ts, cart-store.ts   # koszyk: dane, odczyt, Server Actions
   lib/cart-validation.ts, cart-view.ts, cart-types.ts, return-path.ts       # walidacja, sumy, typy, ścieżka powrotu
   api/auth/[...all]/route.ts        # handler Better Auth
+  lib/order-repository.ts, order-queries.ts, order-actions.ts, order-store.ts   # checkout, historia, Server Action
+  lib/order-validation.ts, order-types.ts, money.ts                             # klucz, ID, strony, sumy w bigint
   basket/page.tsx, error.tsx        # własny koszyk
+  order-history/page.tsx, [id]/page.tsx, error.tsx, not-found.tsx   # historia zamówień
+  components/CheckoutForm.tsx
   components/AuthNav.tsx, SignInButton.tsx, SignOutButton.tsx   # nawigacja z sesją
   components/AddToCartButton.tsx, CartLineRow.tsx, SubmitButton.tsx
   lib/product-types.ts, product-validation.ts, name-sort-key.ts   # typy, walidatory, klucz nazwy

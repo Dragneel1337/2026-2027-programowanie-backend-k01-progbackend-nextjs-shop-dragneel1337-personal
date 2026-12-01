@@ -1,8 +1,15 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { betterAuth } from 'better-auth';
-import { prismaAdapter } from '@better-auth/prisma-adapter';
-import { createAuthOptions } from '@/app/lib/auth-options';
 import { createCartRepository } from '@/app/lib/cart-repository';
+import {
+  SESSION_COOKIE,
+  TEST_PASSWORD,
+  cookieFrom,
+  createSignUpAuth,
+  signUp,
+  stubAuthEnv,
+  type SignUpAuth,
+  type TestAccount,
+} from './auth-support';
 import { assertTestConnection, createPrisma, resolveTestDatabase, seedCartCatalog } from './helpers';
 
 const mocks = vi.hoisted(() => ({
@@ -21,36 +28,7 @@ const database = resolveTestDatabase();
 const prisma = createPrisma(database.url);
 const repository = createCartRepository(prisma);
 
-const SESSION_COOKIE = 'better-auth.session_token';
-
-let signUpAuth: ReturnType<typeof createSignUpAuth>;
-
-function createSignUpAuth() {
-  return betterAuth({
-    ...createAuthOptions(),
-    emailAndPassword: { enabled: true },
-    database: prismaAdapter(prisma, { provider: 'postgresql' }),
-  });
-}
-
-interface TestAccount {
-  userId: string;
-  cookie: string;
-}
-
-async function signUp(label: string): Promise<TestAccount> {
-  const email = `${label}@example.test`;
-  const response = await signUpAuth.api.signUpEmail({
-    body: { name: `Konto ${label}`, email, password: 'Test-password-123!' },
-    asResponse: true,
-  });
-  const cookie = response.headers
-    .getSetCookie()
-    .map((entry) => entry.split(';')[0])
-    .join('; ');
-  const user = await prisma.user.findUniqueOrThrow({ where: { email } });
-  return { userId: user.id, cookie };
-}
+let signUpAuth: SignUpAuth;
 
 function useCookie(cookie: string | null): void {
   mocks.requestHeaders.current = new Headers(cookie === null ? {} : { cookie });
@@ -75,15 +53,11 @@ let a: TestAccount;
 let b: TestAccount;
 
 beforeAll(async () => {
-  vi.stubEnv('BETTER_AUTH_SECRET', 'integration-test-secret-with-32-plus-chars');
-  vi.stubEnv('BETTER_AUTH_URL', 'http://localhost:3000');
-  vi.stubEnv('GITHUB_CLIENT_ID', 'integration-client-id');
-  vi.stubEnv('GITHUB_CLIENT_SECRET', 'integration-client-secret');
-  vi.stubEnv('DATABASE_URL', database.url);
+  stubAuthEnv(vi, database.url);
   delete (globalThis as { shopPrisma?: unknown }).shopPrisma;
 
   await seedCartCatalog(prisma);
-  signUpAuth = createSignUpAuth();
+  signUpAuth = createSignUpAuth(prisma);
 });
 
 beforeEach(async () => {
@@ -94,8 +68,8 @@ beforeEach(async () => {
   await prisma.user.deleteMany();
   await prisma.product.update({ where: { id: 1 }, data: { amount: 5 } });
   mocks.revalidatePath.mockClear();
-  a = await signUp('konto-a');
-  b = await signUp('konto-b');
+  a = await signUp(signUpAuth, prisma, 'konto-a');
+  b = await signUp(signUpAuth, prisma, 'konto-b');
   useCookie(null);
 });
 
@@ -257,15 +231,10 @@ describe('akcje koszyka a tozsamosc z sesji', () => {
     expect(await prisma.cartItem.count()).toBe(1);
 
     const signedIn = await signUpAuth.api.signInEmail({
-      body: { email: 'konto-a@example.test', password: 'Test-password-123!' },
+      body: { email: 'konto-a@example.test', password: TEST_PASSWORD },
       asResponse: true,
     });
-    useCookie(
-      signedIn.headers
-        .getSetCookie()
-        .map((entry) => entry.split(';')[0])
-        .join('; '),
-    );
+    useCookie(cookieFrom(signedIn));
     const my = await getMyCart();
     expect(my.status).toBe('ready');
     expect(my.status === 'ready' && my.cart.items.map((line) => line.productId)).toEqual([1]);

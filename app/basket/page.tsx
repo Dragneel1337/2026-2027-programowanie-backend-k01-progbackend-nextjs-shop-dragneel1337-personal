@@ -1,6 +1,8 @@
+import { randomUUID } from 'node:crypto';
 import Link from 'next/link';
 import { connection } from 'next/server';
 import CartLineRow from '../components/CartLineRow';
+import CheckoutForm from '../components/CheckoutForm';
 import SignInButton from '../components/SignInButton';
 import { getMyCart } from '../lib/cart-queries';
 import { formatPrice } from '../lib/format';
@@ -22,6 +24,12 @@ export default async function BasketPage() {
   }
 
   const { cart } = my;
+  let checkoutBlock: string | null = null;
+  if (cart.items.length === 0) {
+    checkoutBlock = 'Dodaj produkty do koszyka, aby złożyć zamówienie.';
+  } else if (cart.items.some((line) => line.overStock)) {
+    checkoutBlock = 'Popraw pozycje przekraczające dostępny stan magazynowy.';
+  }
 
   return (
     <div className="page-panel basket">
@@ -43,10 +51,11 @@ export default async function BasketPage() {
           Suma: <strong>{formatPrice(cart.total)}</strong>
         </p>
         <p>Liczba sztuk: {cart.totalQuantity}</p>
-        <button type="button" className="button" disabled aria-describedby="checkout-note">
-          Złóż zamówienie
-        </button>
-        <p id="checkout-note">Składanie zamówień nie zostało jeszcze zaimplementowane.</p>
+        <CheckoutForm
+          requestKey={randomUUID()}
+          disabled={checkoutBlock !== null}
+          disabledReason={checkoutBlock ?? undefined}
+        />
       </div>
     </div>
   );

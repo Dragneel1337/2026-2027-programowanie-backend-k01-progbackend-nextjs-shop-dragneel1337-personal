@@ -1,4 +1,5 @@
 import type { CartLine, CartView } from './cart-types';
+import { toSafeNumber } from './money';
 
 export interface CartRow {
   id: number;
@@ -14,14 +15,6 @@ export interface CartRow {
 
 export function emptyCart(): CartView {
   return { items: [], total: 0, totalQuantity: 0 };
-}
-
-function toSafeNumber(value: bigint): number {
-  const result = Number(value);
-  if (!Number.isSafeInteger(result)) {
-    throw new RangeError('Cart value exceeds the safe integer range');
-  }
-  return result;
 }
 
 export function buildCartView(rows: readonly CartRow[]): CartView {
