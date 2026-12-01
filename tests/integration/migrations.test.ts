@@ -46,6 +46,11 @@ describe('migracje na pustej bazie', () => {
           'CartItem_cartId_fkey',
           'CartItem_productId_fkey',
           'cartitem_quantity_range',
+          'Session_pkey',
+          'Account_pkey',
+          'Verification_pkey',
+          'Session_userId_fkey',
+          'Account_userId_fkey',
         ]),
       );
 
@@ -59,6 +64,7 @@ describe('migracje na pustej bazie', () => {
           'Product_code_key',
           'User_email_key',
           'Cart_userId_key',
+          'Session_token_key',
           'CartItem_cartId_productId_key',
         ]),
       );

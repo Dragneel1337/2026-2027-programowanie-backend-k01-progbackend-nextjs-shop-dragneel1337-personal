@@ -139,6 +139,39 @@ describe('model koszyka', () => {
     expect(await count('CartItem')).toBe(0);
   });
 
+  it('usuniecie uzytkownika usuwa jego sesje i konta dostawcow, ale nie cudze', async () => {
+    await insertUser('u2', 'ewa@example.com');
+    const future = new Date(Date.now() + 3_600_000);
+    await client.query(
+      `INSERT INTO "Session" ("id","expiresAt","token","userId","updatedAt") VALUES
+         ('s1', $1, 'token-1', 'u1', now()), ('s2', $1, 'token-2', 'u2', now())`,
+      [future],
+    );
+    await client.query(
+      `INSERT INTO "Account" ("id","accountId","providerId","userId","updatedAt") VALUES
+         ('acc1', '1', 'github', 'u1', now()), ('acc2', '2', 'github', 'u2', now())`,
+    );
+
+    await client.query(`DELETE FROM "User" WHERE id = 'u1'`);
+
+    expect((await client.query(`SELECT "id" FROM "Session"`)).rows).toEqual([{ id: 's2' }]);
+    expect((await client.query(`SELECT "id" FROM "Account"`)).rows).toEqual([{ id: 'acc2' }]);
+  });
+
+  it('wymusza unikalny token sesji i istniejacego uzytkownika sesji', async () => {
+    const future = new Date(Date.now() + 3_600_000);
+    const insertSession = (id: string, token: string, userId: string) =>
+      client.query(
+        `INSERT INTO "Session" ("id","expiresAt","token","userId","updatedAt") VALUES ($1, $2, $3, $4, now())`,
+        [id, future, token, userId],
+      );
+
+    await insertSession('s1', 'same-token', 'u1');
+    await expectSqlError(insertSession('s2', 'same-token', 'u1'), '23505', 'Session_token_key');
+    await expectSqlError(insertSession('s3', 'other-token', 'missing-user'), '23503', 'Session_userId_fkey');
+    expect(await count('Session')).toBe(1);
+  });
+
   it('blokuje usuniecie produktu znajdujacego sie w koszyku', async () => {
     await insertItem(cartId, 1, 2);
     await expectSqlError(client.query('DELETE FROM "Product" WHERE id = 1'), '23503', 'CartItem_productId_fkey');

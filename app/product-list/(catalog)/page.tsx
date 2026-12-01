@@ -1,6 +1,7 @@
 import Image from 'next/image';
 import Link from 'next/link';
 import { connection } from 'next/server';
+import AddToCartButton from '../../components/AddToCartButton';
 import {
   parseCatalogSearchParams,
   toRepositoryCriteria,
@@ -59,6 +60,7 @@ export default async function ProductListPage({ searchParams }: Readonly<Product
                 <p className={`product-meta product-stock${p.amount > 0 ? '' : ' product-stock--out'}`}>
                   Stan: {formatStock(p.amount)}
                 </p>
+                {p.amount > 0 && <AddToCartButton productId={p.id} />}
               </div>
             </li>
           ))}

@@ -102,7 +102,7 @@ export async function assertTestConnection(prisma: PrismaClient): Promise<void> 
 
 export async function resetData(prisma: PrismaClient): Promise<void> {
   await assertTestConnection(prisma);
-  await prisma.$executeRaw`TRUNCATE TABLE "CartItem", "Cart", "User", "Product", "Category" RESTART IDENTITY CASCADE`;
+  await prisma.$executeRaw`TRUNCATE TABLE "CartItem", "Cart", "Session", "Account", "Verification", "User", "Product", "Category" RESTART IDENTITY CASCADE`;
 }
 
 export const CATEGORY_CODES = ['cpu', 'gpu', 'ram', 'disk'] as const;
@@ -162,6 +162,26 @@ export const LAB06_FIXTURE: FixtureProduct[] = [
   { id: 7, name: 'Ą', type: 'gpu', amount: 0, date: '2026-01-01T00:00:00.001Z' },
   { id: 8, name: 'A\u0328', type: 'ram', amount: 5, date: '2026-01-01T00:00:00.000Z' },
 ];
+
+export const CART_FIXTURE: FixtureProduct[] = [
+  { id: 1, name: 'Procesor A', type: 'cpu', amount: 5, price: 1999, date: '2026-03-01T10:00:00.000Z' },
+  { id: 2, name: 'Karta B', type: 'gpu', amount: 1, price: 500, date: '2026-03-02T10:00:00.000Z' },
+  { id: 3, name: 'Pamiec C', type: 'ram', amount: 0, price: 700, date: '2026-03-03T10:00:00.000Z' },
+  { id: 4, name: 'Dysk D', type: 'disk', amount: 200, price: 100, date: '2026-03-04T10:00:00.000Z' },
+  { id: 5, name: 'Drogi E', type: 'cpu', amount: 99, price: 2147483647, date: '2026-03-05T10:00:00.000Z' },
+];
+
+export async function seedCartCatalog(prisma: PrismaClient): Promise<void> {
+  await resetData(prisma);
+  const categoryIds = await insertCategories(prisma);
+  await insertProducts(prisma, categoryIds, CART_FIXTURE);
+}
+
+export async function createTestUser(prisma: PrismaClient, id: string) {
+  return prisma.user.create({
+    data: { id, name: `Uzytkownik ${id}`, email: `${id}@example.test`, emailVerified: true },
+  });
+}
 
 export async function openRawClient(url: string): Promise<pg.Client> {
   const client = new pg.Client({ connectionString: url });

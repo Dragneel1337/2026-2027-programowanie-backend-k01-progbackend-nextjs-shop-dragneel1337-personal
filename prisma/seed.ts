@@ -16,19 +16,6 @@ const CATEGORY_NAMES: Record<ProductType, string> = {
 
 const TRANSACTION_TIMEOUT_MS = 60_000;
 
-const DEMO_USER = {
-  id: 'demo-user-0001',
-  name: 'Konto demonstracyjne',
-  email: 'demo@sklep.local',
-  emailVerified: true,
-  image: null,
-};
-
-const DEMO_CART_ITEMS = [
-  { productId: 1, quantity: 2 },
-  { productId: 3, quantity: 1 },
-];
-
 async function main(): Promise<void> {
   const connectionString = process.env.DATABASE_URL;
   if (!connectionString) {
@@ -74,44 +61,12 @@ async function main(): Promise<void> {
             create: { id: product.id, ...data },
           });
         }
-
-        const productIds = new Set(products.map((product) => product.id));
-        for (const item of DEMO_CART_ITEMS) {
-          if (!productIds.has(item.productId)) {
-            throw new Error(`Demo cart references unknown product ${item.productId}`);
-          }
-        }
-
-        const user = await tx.user.upsert({
-          where: { id: DEMO_USER.id },
-          update: DEMO_USER,
-          create: DEMO_USER,
-        });
-        const cart = await tx.cart.upsert({
-          where: { userId: user.id },
-          update: {},
-          create: { userId: user.id },
-        });
-        for (const item of DEMO_CART_ITEMS) {
-          await tx.cartItem.upsert({
-            where: { cartId_productId: { cartId: cart.id, productId: item.productId } },
-            update: { quantity: item.quantity },
-            create: { cartId: cart.id, ...item },
-          });
-        }
       },
       { timeout: TRANSACTION_TIMEOUT_MS },
     );
 
-    const [categories, productCount, users, cartItems] = await Promise.all([
-      prisma.category.count(),
-      prisma.product.count(),
-      prisma.user.count(),
-      prisma.cartItem.count(),
-    ]);
-    console.log(
-      `Seed zakończony: kategorie=${categories}, produkty=${productCount}, użytkownicy=${users}, pozycje koszyka=${cartItems}`,
-    );
+    const [categories, productCount] = await Promise.all([prisma.category.count(), prisma.product.count()]);
+    console.log(`Seed zakończony: kategorie=${categories}, produkty=${productCount}`);
   } finally {
     await prisma.$disconnect();
   }

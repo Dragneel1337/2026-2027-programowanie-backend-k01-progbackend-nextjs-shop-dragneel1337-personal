@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import { Fraunces, Source_Sans_3 } from "next/font/google";
 import "./globals.css";
 import Link from "next/link";
+import { Suspense } from "react";
+import AuthNav from "./components/AuthNav";
 import NavLink from "./components/NavLink";
 
 const fraunces = Fraunces({
@@ -20,7 +22,7 @@ const sourceSans = Source_Sans_3({
 
 export const metadata: Metadata = {
   title: "Sklep komputerowy",
-  description: "Lab07",
+  description: "Lab09",
 };
 
 export default function RootLayout({
@@ -55,10 +57,13 @@ export default function RootLayout({
                 </li>
               </ul>
             </nav>
+            <Suspense fallback={<div id="auth-nav" aria-hidden="true" />}>
+              <AuthNav />
+            </Suspense>
           </header>
           <main>{children}</main>
           <footer id="site-footer">
-            <p>Sklep komputerowy · Lab07 · Politechnika Krakowska</p>
+            <p>Sklep komputerowy · Lab09 · Politechnika Krakowska</p>
           </footer>
         </div>
       </body>

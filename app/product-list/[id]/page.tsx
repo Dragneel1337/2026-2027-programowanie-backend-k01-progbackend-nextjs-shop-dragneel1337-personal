@@ -3,6 +3,7 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { connection } from 'next/server';
+import AddToCartButton from '../../components/AddToCartButton';
 import { formatDate, formatPrice, formatStock, TYPE_LABELS } from '../../lib/format';
 import { getProductByRawId } from '../../lib/product-queries';
 
@@ -86,6 +87,7 @@ export default async function ProductPage({ params }: Readonly<ProductPageProps>
               </dd>
             </div>
           </dl>
+          {available && <AddToCartButton productId={product.id} />}
         </div>
       </div>
     </article>

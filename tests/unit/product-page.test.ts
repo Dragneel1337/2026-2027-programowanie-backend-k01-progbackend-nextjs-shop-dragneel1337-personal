@@ -11,6 +11,10 @@ vi.mock('@/app/lib/products', () => ({
   productRepository: { getProductById: mocks.getProductById, getProducts: vi.fn() },
 }));
 
+vi.mock('@/app/components/AddToCartButton', () => ({
+  default: () => null,
+}));
+
 vi.mock('next/navigation', () => ({
   notFound: mocks.notFound,
 }));

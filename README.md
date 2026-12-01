@@ -1,14 +1,15 @@
-# Sklep komputerowy - Lab08
+# Sklep komputerowy - Lab09
 
 Aplikacja sklepu komputerowego (Programowanie BackEnd, Politechnika Krakowska). Next.js App Router + TypeScript + ESLint + Vitest.
 Lab07 dodał szczegóły produktu (`/product-list/[id]`) oraz katalog z filtrami i sortowaniem zapisanymi w adresie URL.
-Lab08 zastępuje plik JSON relacyjną bazą PostgreSQL 17 obsługiwaną przez Prisma ORM 7 (patrz sekcja "Lab08: PostgreSQL i Prisma"). Plik `app/data/products.json` (100 produktów z generatora `app/scripts/generate.js`) jest wyłącznie źródłem importu seeda i testów, nie źródłem odczytu działającego sklepu.
+Lab08 zastępuje plik JSON relacyjną bazą PostgreSQL 17 obsługiwaną przez Prisma ORM 7 (patrz sekcja "Lab08: PostgreSQL i Prisma"). Plik `prisma/data/products.json` (100 produktów z generatora `scripts/generate-products.js`) jest wyłącznie źródłem importu seeda i testów, nie źródłem odczytu działającego sklepu.
+Lab09 dodaje logowanie przez GitHub OAuth (Better Auth), sesje w PostgreSQL oraz indywidualny koszyk z kontrolą właściciela po stronie serwera (patrz sekcja "Lab09: uwierzytelnianie i własny koszyk").
 
 ## Wersje
 
 | Składnik | Wersja |
 |---|---|
-| Node.js | v22.17.1 (faktycznie użyty); `.nvmrc` = `24` (zalecany 24 LTS) |
+| Node.js | v26.13.1 (faktycznie użyty w Lab09); `.nvmrc` = `24` (zalecany 24 LTS) |
 | npm | 11.21.2 |
 | next | 16.3.8 (Turbopack, konfiguracja domyślna) |
 | react / react-dom | 19.2.8 |
@@ -17,6 +18,7 @@ Lab08 zastępuje plik JSON relacyjną bazą PostgreSQL 17 obsługiwaną przez Pr
 | vitest | 4.1.12 |
 | prisma / @prisma/client / @prisma/adapter-pg | 7.10.1 (identyczna, dokładna poprawka we wszystkich trzech) |
 | pg / dotenv / tsx / @types/pg | 8.23.1 / 18.0.10 / 4.23.15 / 8.23.1 |
+| better-auth / @better-auth/prisma-adapter / auth (CLI, dev) | 1.7.7 / 1.7.14 / 1.7.7 (dokładne wersje) |
 | PostgreSQL (obraz Docker) | `postgres:17` (linia 17; główna wersja obrazu nie może się zmienić przy istniejącym wolumenie) |
 
 Bez Tailwind, bez React Compiler, bez Cache Components. Style w `app/globals.css` (paleta [Coolors](https://coolors.co/957186-d9b8c4-703d57-402a2c-241715)). Lockfile (`package-lock.json`) jest w repozytorium.
@@ -27,11 +29,11 @@ Bez Tailwind, bez React Compiler, bez Cache Components. Style w `app/globals.css
 
 ```bash
 npm ci
-cp .env.example .env        # uzupelnij wartosci (patrz Lab08)
+cp .env.example .env        # uzupelnij wartosci (patrz Lab08 i Lab09)
 npm run db:up               # docker compose up -d --wait
 npm run db:deploy           # zapisane migracje (prisma migrate deploy)
-npm run db:generate         # klient Prisma do lib/generated/prisma
-npm run db:seed             # dane demonstracyjne
+npm run db:generate         # klient Prisma do generated/prisma
+npm run db:seed             # katalog (kategorie i produkty)
 npm run lint
 npm run test
 npm run test:integration    # wymaga dzialajacej bazy i TEST_DATABASE_URL
@@ -39,7 +41,7 @@ npm run build
 npm run start      # produkcja: http://localhost:3000
 ```
 
-Development: `npm run dev`. Ponowne wygenerowanie pliku z danymi (deterministyczne ziarno `12345`): `node app/scripts/generate.js` (następnie `npm run db:seed`).
+Development: `npm run dev`. Ponowne wygenerowanie pliku z danymi (deterministyczne ziarno `12345`): `node scripts/generate-products.js` (następnie `npm run db:seed`).
 
 ## Lab08: PostgreSQL i Prisma
 
@@ -57,7 +59,7 @@ Development: `npm run dev`. Ponowne wygenerowanie pliku z danymi (deterministycz
 2. `npm run db:up` (`docker compose up -d --wait`): usługa `postgres` z `healthcheck` `pg_isready`, nazwany wolumen `postgres_data` na `/var/lib/postgresql/data`, port tylko na `127.0.0.1`. `docker compose stop postgres` / `start postgres` zachowuje dane; `docker compose down -v` kasuje wolumen i nie jest poleceniem do zwykłego restartu.
 3. `npm run db:deploy` (zapisane migracje), `npm run db:generate` (klient), `npm run db:seed` (dane).
 
-`migrate dev` (`npm run db:migrate`) służy do przygotowania lokalnej bazy podczas pracy nad schematem: porównuje schemat z historią, tworzy nową migrację (`--create-only` pozwala ją uzupełnić własnym SQL przed zastosowaniem), używa bazy cieniowej i może zaproponować reset. `migrate deploy` stosuje wyłącznie zapisane migracje, niczego nie generuje i nie resetuje; tak odtwarza się schemat na czystej bazie (CI, produkcja, testy). Klient Prisma jest generowany (`lib/generated/prisma`, poza repozytorium) poleceniem `npm run db:generate`; `prisma generate` wymaga zmiennej `DATABASE_URL`, bo `prisma.config.ts` używa `env('DATABASE_URL')`, ale nie łączy się z bazą.
+`migrate dev` (`npm run db:migrate`) służy do przygotowania lokalnej bazy podczas pracy nad schematem: porównuje schemat z historią, tworzy nową migrację (`--create-only` pozwala ją uzupełnić własnym SQL przed zastosowaniem), używa bazy cieniowej i może zaproponować reset. `migrate deploy` stosuje wyłącznie zapisane migracje, niczego nie generuje i nie resetuje; tak odtwarza się schemat na czystej bazie (CI, produkcja, testy). Klient Prisma jest generowany (`generated/prisma`, poza repozytorium) poleceniem `npm run db:generate`; `prisma generate` wymaga zmiennej `DATABASE_URL`, bo `prisma.config.ts` używa `env('DATABASE_URL')`, ale nie łączy się z bazą.
 
 ### Mapowanie modelu
 
@@ -98,13 +100,13 @@ Indeksy (wyłącznie z zapytań katalogu): `(categoryId, nameSortKey, id)` i `(c
 
 ### Seed
 
-`prisma/seed.ts` (`npm run db:seed` = `prisma db seed`, migracja go nie uruchamia): waliduje cały plik `app/data/products.json` (te same walidatory co w aplikacji, w tym duplikaty ID i kodów) przed jakimkolwiek zapisem, potem w jednej transakcji wykonuje `upsert` 4 kategorii (po `code`) i 100 produktów (po `id`), wyliczając `nameSortKey` wspólną funkcją. W tej samej transakcji zapisuje fikcyjne konto `demo-user-0001` (`demo@sklep.local`, `emailVerified = true`, bez hasła) z jednym koszykiem i dwiema pozycjami (produkt 1 x 2, produkt 3 x 1). Seed aktualizuje wszystkie pola tych rekordów demonstracyjnych (także stan magazynowy, więc ponowny seed cofa zmianę `set-amount`), nie kasuje tabel i nie rusza innych rekordów. Przy błędzie kończy się kodem 1, transakcja się wycofuje, a klient jest zamykany w `finally`. Powtarzalność oznacza, że ten sam zestaw wejściowy zawsze daje ten sam stan bazy, bez względu na liczbę uruchomień.
+`prisma/seed.ts` (`npm run db:seed` = `prisma db seed`, migracja go nie uruchamia): waliduje cały plik `prisma/data/products.json` (te same walidatory co w aplikacji, w tym duplikaty ID i kodów) przed jakimkolwiek zapisem, potem w jednej transakcji wykonuje `upsert` 4 kategorii (po `code`) i 100 produktów (po `id`), wyliczając `nameSortKey` wspólną funkcją. Od Lab09 seed nie tworzy ani nie zmienia użytkowników, kont, sesji i koszyków (konto demonstracyjne z Lab08 zostało usunięte z seeda; stary rekord `demo-user-0001` z bazy deweloperskiej usunięto jednorazowo poleceniem SQL). Seed aktualizuje wszystkie pola rekordów katalogu (także stan magazynowy, więc ponowny seed cofa zmianę `set-amount`), nie kasuje tabel i nie rusza innych rekordów. Przy błędzie kończy się kodem 1, transakcja się wycofuje, a klient jest zamykany w `finally`. Powtarzalność oznacza, że ten sam zestaw wejściowy zawsze daje ten sam stan bazy, bez względu na liczbę uruchomień.
 
 Wynik porównania przed/po drugim seedzie (baza lokalna): przed seedem 0 kategorii i 0 produktów; po pierwszym i po drugim 4 kategorie, 100 produktów, suma stanów 4723, ten sam skrót `md5` kolumn `id, code, name, nameSortKey, price, amount, date, categoryId` (`10551bcb5f0c4d57e67f18c8851470f5`); produkt 1 (`alfa`, 95 szt., `2026-11-28T15:14:28.305Z`), 7 i 25 (stan 0) bez zmian.
 
 ### Repozytorium, kolejność i polityka renderowania
 
-- Kontrakt `ProductRepository` (`getProducts`, `getProductById`) jest taki sam jak w Lab07 i zostaje w `app/lib/product-types.ts`. Implementacja Prisma: `app/lib/prisma-product-repository.ts` (bez `server-only`, testowalna na własnym kliencie); `app/lib/products.ts` (`server-only`) podpina ją pod współdzielonego klienta z `app/lib/db.ts` (jedna instancja przez `globalThis`, brak `$disconnect()` per odczyt). Adapter pamięciowy (`app/lib/in-memory-product-repository.ts`) został tylko jako wzorzec do testów zgodności kolejności, nie jako awaryjny odczyt z JSON.
+- Kontrakt `ProductRepository` (`getProducts`, `getProductById`) jest taki sam jak w Lab07 i zostaje w `app/lib/product-types.ts`. Implementacja Prisma: `app/lib/prisma-product-repository.ts` (bez `server-only`, testowalna na własnym kliencie); `app/lib/products.ts` (`server-only`) podpina ją pod współdzielonego klienta z `app/lib/db.ts` (jedna instancja przez `globalThis`, brak `$disconnect()` per odczyt). Adapter pamięciowy (`tests/support/in-memory-product-repository.ts`) istnieje wyłącznie jako wzorzec do testów zgodności kolejności, nie jako awaryjny odczyt z JSON. Kryterium `limit` (np. trzy polecane produkty) jest wykonywane w bazie (`take`), a nie przez pobranie całego katalogu.
 - Kryteria `where`/`orderBy` budowane z zwalidowanych parametrów URL: `type` -> `category.code`, `available` -> `amount > 0`, `unavailable` -> `amount = 0`; `sort=name` -> `[{ nameSortKey: 'asc' }, { id: 'asc' }]`, `sort=newest` -> `[{ date: 'desc' }, { id: 'asc' }]`. Nic nie jest filtrowane w pamięci.
 - ID spoza 1..2147483647 jest odrzucane przed zapytaniem (`null`), nieznane ID daje `null`, awaria bazy odrzuca Promise (bez łapania i zamiany na `null`/`[]`).
 - **Polityka renderowania:** katalog, szczegóły, `generateMetadata`, strony obrazu, modal i panel `@featured` wywołują `await connection()` z `next/server` przed odczytem bazy, więc są renderowane przy każdym żądaniu (w buildzie oznaczone `ƒ`, nie są prerenderowane i `build` nie wymaga połączenia z bazą). `connection()` jest w stronach, nie w repozytorium (używają go też skrypty i testy poza żądaniem). Nie dodano buforowania poza `React.cache` w obrębie jednego żądania; ograniczeń prerenderowania z rozszerzenia Lab07 nie było.
@@ -115,8 +117,8 @@ Wynik porównania przed/po drugim seedzie (baza lokalna): przed seedem 0 kategor
 
 | Polecenie | Zakres |
 |---|---|
-| `npm run test` | 30 testów jednostkowych (parametry URL, ID, adapter pamięciowy, strona szczegółów z mockiem) |
-| `npm run test:integration` | 41 testów na bazie `computer_shop_test` (6 plików); `globalSetup` sprawdza nazwę bazy (`*_test`, różna od bazy aplikacji), odtwarza ją od zera i stosuje `migrate deploy` |
+| `npm run test` | 208 testów jednostkowych w 9 plikach (`tests/unit`: parametry URL, ID, adapter pamięciowy, strona szczegółów z mockiem, walidacja koszyka, sumy, ścieżka powrotu, konfiguracja auth, akcje koszyka) |
+| `npm run test:integration` | 83 testy na bazie `computer_shop_test` (9 plików w `tests/integration`); `globalSetup` sprawdza nazwę bazy (`*_test`, różna od bazy aplikacji), odtwarza ją od zera i stosuje `migrate deploy` |
 
 Testy integracyjne: migracje na pustej bazie (osobna świeża baza, sprawdzenie ograniczeń, UNIQUE, FK, `COLLATE "C"`, brak oczekujących migracji), dwukrotny seed (4 kategorie, 100 produktów, identyczny stan, brak duplikatów, zachowane ID/kody/ceny/stany/daty z ms), repozytorium (filtry łączone, pusty wynik, stan zero, brak ID, ID spoza zakresu, data z milisekundami, zgodność z adapterem pamięciowym), ograniczenia przez surowy SQL z pominięciem walidatora i ORM (ujemna cena i stan, `id <= 0`, zły format kodu, pusta nazwa, duplikat kodu i ID, nieistniejąca kategoria, nieznany kod kategorii, blokada usunięcia kategorii z produktami), trwałość zmiany stanu (odczyt innym klientem) i odrzucenie wartości ujemnej, niedostępna baza (odrzucony Promise). Koszyk (`cart.test.ts`): domyślne wartości użytkownika, unikalny e-mail i wymagana nazwa, jeden koszyk na użytkownika, koszyk nieistniejącego użytkownika, powtórzona para koszyk-produkt, ilość 0/-1/100 odrzucona (także przy `UPDATE`) a 1 i 99 przyjęte, nieistniejący produkt, kaskadowe usunięcie pozycji wraz z koszykiem i koszyka wraz z użytkownikiem, blokada usunięcia produktu z koszyka, odczyt koszyka z produktami przez Prisma; seed: fikcyjne konto i koszyk bez duplikatów po dwóch uruchomieniach.
 
@@ -138,7 +140,7 @@ Po sprawdzeniu przywrócono stan demonstracyjny (`db:seed`, `db:set-amount -- 1 
 
 **Kontener, wolumen i baza.** Kontener to uruchomiony proces serwera PostgreSQL z własnym, tymczasowym systemem plików; wolumen to trwała pamięć zarządzana przez Dockera, zamontowana w `/var/lib/postgresql/data` (usunięcie kontenera jej nie usuwa); baza (`computer_shop`) to logiczny zbiór tabel wewnątrz serwera, zapisany w wolumenie. Na hoście `localhost:5432/5433` oznacza opublikowany port, a wewnątrz innego kontenera `localhost` to ten kontener, więc usługa jest tam osiągalna pod nazwą `postgres`. Test gotowości (`pg_isready`) potwierdza, że serwer przyjmuje połączenia, ale nie sprawdza, czy istnieje użytkownik/hasło z `.env`, czy zastosowano migracje ani czy dane są kompletne.
 
-**Konfiguracja CLI, generator i adapter.** `prisma.config.ts` mówi CLI (validate, migrate, seed), gdzie jest schemat, katalog migracji, polecenie seeda i adres bazy. Generator `prisma-client` tworzy typowanego klienta w `lib/generated/prisma` na podstawie schematu. Adapter uruchomieniowy (`PrismaPg`) przekazuje zapytania klienta do sterownika `pg` w czasie działania aplikacji. Typy klienta opisują kształt danych, a nie ich poprawność: dane od użytkownika (URL, formularze) muszą zostać zwalidowane w czasie wykonania, a ostatnią linią obrony są ograniczenia SQL. Brak modułu bazy w przeglądarce potwierdza `import 'server-only'` w `app/lib/db.ts` i `products.ts` (import z komponentu klienta przerwałby build), brak prefiksu `NEXT_PUBLIC_` oraz fakt, że `use client` występuje tylko w `NavLink`, `Modal` i dwóch plikach `error.tsx`.
+**Konfiguracja CLI, generator i adapter.** `prisma.config.ts` mówi CLI (validate, migrate, seed), gdzie jest schemat, katalog migracji, polecenie seeda i adres bazy. Generator `prisma-client` tworzy typowanego klienta w `generated/prisma` na podstawie schematu. Adapter uruchomieniowy (`PrismaPg`) przekazuje zapytania klienta do sterownika `pg` w czasie działania aplikacji. Typy klienta opisują kształt danych, a nie ich poprawność: dane od użytkownika (URL, formularze) muszą zostać zwalidowane w czasie wykonania, a ostatnią linią obrony są ograniczenia SQL. Brak modułu bazy w przeglądarce potwierdza `import 'server-only'` w `app/lib/db.ts` i `products.ts` (import z komponentu klienta przerwałby build), brak prefiksu `NEXT_PUBLIC_` oraz fakt, że `use client` występuje tylko w `NavLink`, `Modal` i dwóch plikach `error.tsx`.
 
 **Migracja, generowanie klienta, seed.** Migracja zmienia schemat bazy (zapisana w historii, stosowana raz); generowanie klienta tworzy kod TypeScript z schematu i nie dotyka bazy; seed wstawia/aktualizuje dane i jest uruchamiany jawnie. Transakcja importu gwarantuje wszystko albo nic, ale nie sprawdza poprawności wejścia: dlatego cały plik jest walidowany przed otwarciem transakcji (duplikaty, formaty, zakresy), a baza dodatkowo pilnuje ograniczeń.
 
@@ -148,6 +150,115 @@ Po sprawdzeniu przywrócono stan demonstracyjny (`db:seed`, `db:set-amount -- 1 
 
 [Prisma ORM 7](https://www.prisma.io/docs/orm/v7), [Config API](https://www.prisma.io/docs/orm/reference/prisma-config-reference), [Seeding](https://www.prisma.io/docs/orm/prisma-migrate/workflows/seeding), [Transactions](https://www.prisma.io/docs/orm/prisma-client/queries/transactions), [Custom SQL in migrations](https://www.prisma.io/docs/orm/prisma-migrate/workflows/customizing-migrations), [obraz PostgreSQL](https://hub.docker.com/_/postgres), [Compose healthcheck / `--wait`](https://docs.docker.com/compose/how-tos/startup-order/), [`connection`](https://nextjs.org/docs/app/api-reference/functions/connection), [ograniczenia PostgreSQL](https://www.postgresql.org/docs/17/ddl-constraints.html).
 
+## Lab09: uwierzytelnianie i własny koszyk
+
+### Konfiguracja
+
+1. Aplikacja OAuth na GitHubie (Settings, Developer settings, **OAuth Apps**, nie GitHub App): Homepage `http://localhost:3000`, Authorization callback URL `http://localhost:3000/api/auth/callback/github`. Przy zmianie portu lub ścieżki auth oba adresy trzeba dopasować.
+2. Zmienne w `.env` (plik jest w `.gitignore`; w repozytorium jest tylko `.env.example` z pustymi wartościami; żadna nie ma prefiksu `NEXT_PUBLIC_`):
+
+| Zmienna | Znaczenie |
+|---|---|
+| `BETTER_AUTH_SECRET` | losowy sekret, min. 32 znaki (np. `openssl rand -base64 32`); `app/lib/env.ts` odrzuca krótszy |
+| `BETTER_AUTH_URL` | bazowy adres aplikacji, lokalnie `http://localhost:3000` |
+| `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | dane aplikacji OAuth; sekret używany tylko na serwerze |
+| `DATABASE_URL` | baza z Lab08 (jeden klient Prisma/`PrismaPg` w `app/lib/db.ts`, bez drugiego klienta dla logowania) |
+
+Brak zmiennej kończy się błędem `Missing required environment variable ...` (`requireEnv`), a nie rzutowaniem typu. Konfiguracja Better Auth jest tworzona leniwie (`getAuth()`), więc `next build` nie wymaga sekretów.
+
+### Konfiguracja auth i modele
+
+- Wspólne opcje: `app/lib/auth-options.ts` (GitHub z zakresem `user:email`, bez uprawnień do repozytoriów; `session.cookieCache.enabled = false`, dzięki czemu każdy odczyt sesji sprawdza aktualny stan bazy; zabezpieczenia `state`, sprawdzanie `Origin` i bezpieczne cookies pozostają domyślne, `disableCSRFCheck` i `disableOriginCheck` nie są ustawiane, co pilnuje test jednostkowy).
+- Runtime: `app/lib/auth.ts` (`server-only`, `betterAuth` + `prismaAdapter(getPrisma(), { provider: 'postgresql' })`). W projekcie kod aplikacji leży w `app/`, więc `lib/auth.ts` z instrukcji to `app/lib/auth.ts` (alias `@/app/lib/...`).
+- CLI: `auth.ts` w katalogu głównym (`dotenv/config`, te same opcje, bez adaptera i bez `server-only`). Schemat uzyskano poleceniem `npx --no-install auth generate --config auth.ts --adapter prisma --output auth.prisma`, porównano z `prisma/schema.prisma`, scalono i usunięto plik pomocniczy. Migracje stosuje wyłącznie Prisma CLI (`auth migrate` nie jest używane).
+- Handler: `app/api/auth/[...all]/route.ts` (`toNextJsHandler`); klient: `app/lib/auth-client.ts` (`createAuthClient` z `better-auth/react`).
+- Migracja `prisma/migrations/20261201151013_auth_cart` dodaje tylko tabele `Session` (unikalny `token`, FK do `User` z kaskadą, indeks po `userId`), `Account` (FK z kaskadą, indeks po `userId`) i `Verification` (indeks po `identifier`). `User`, `Cart`, `CartItem` i ich ograniczenia (m.in. `cartitem_quantity_range`) pochodzą z migracji Lab08 (`20261124145843_cart`), której nie edytowano. Nie ma drugiej tabeli użytkowników: `Cart.userId` (tekst) wskazuje `User.id` z Better Auth. Nie użyto `migrate reset`; seed katalogu nie rusza `User`, `Session`, `Account`.
+- Wersje: adapter `@better-auth/prisma-adapter@1.7.14` ma własną kopię `@better-auth/core@1.7.29` (peer), a `better-auth@1.7.7` używa `@better-auth/core@1.7.7`; zestaw jest zgodny z instrukcją i przeszedł testy z prawdziwą biblioteką, ale warto o tym pamiętać przy aktualizacji.
+
+### Kontrakt operacji koszyka (Tabela 5.1)
+
+Moduły: `app/lib/cart-repository.ts` (dostęp do danych, `userId` tylko jako wewnętrzny argument), `app/lib/cart-queries.ts` (`getMyCart`), `app/lib/cart-actions.ts` (`'use server'`, Server Actions), `app/lib/cart-validation.ts`, `app/lib/cart-view.ts`. Żadna operacja dostępna z przeglądarki nie przyjmuje ID właściciela, ceny ani sumy; z `FormData` czytane są tylko `productId`, `itemId` i `quantity`.
+
+| Operacja | Zachowanie |
+|---|---|
+| `getMyCart()` | koszyk właściciela z sesji; brak rekordu = pusty widok i suma 0; brak sesji = stan `unauthenticated`; awaria bazy jest propagowana (widok błędu `app/basket/error.tsx`), nie udaje pustego koszyka |
+| `addProductAction` (`addProduct`) | +1 sztuka; istniejąca pozycja zwiększa ilość; koszyk powstaje dopiero przy pierwszym udanym zapisie |
+| `setQuantityAction` (`setQuantity`) | ustawia ilość 1..99, nie większą niż aktualny stan, wyłącznie we własnej pozycji; zero jest błędem (usuwanie to osobna operacja) |
+| `removeItemAction` (`removeItem`) | usuwa wyłącznie własną pozycję |
+
+Wynik to zamknięty kontrakt `{ ok: true, quantity } | { ok: false, code, message, field? }` z kodami `UNAUTHENTICATED`, `INVALID_INPUT`, `NOT_FOUND`, `OUT_OF_STOCK`, `LIMIT_REACHED`, `INTERNAL`. Błędy oczekiwane są zwykłym wynikiem, nieoczekiwane wyjątki są logowane po stronie serwera i zamieniane na `INTERNAL` bez treści błędu ORM. Po sukcesie `revalidatePath('/basket')`; w akcjach nie ma `redirect` w bloku `try/catch`.
+
+**Polityka ilości.** Ilość to `Int` 1..99 (`CHECK`) i nie więcej niż `Product.amount` w chwili operacji. Walidacja: `Number.isSafeInteger`, ID produktu z zakresu `1..2147483647` (jak w Lab06), ID pozycji z zakresu `Int` (`CartItem.id`). Nie można dodać produktu niedostępnego. Koszyk nie rezerwuje towaru i nie zmienia `Product.amount`. Po spadku stanu istniejąca pozycja zostaje, widok pokazuje komunikat (`overStock`, `unavailable`), a użytkownik może ją zmniejszyć albo usunąć. Cena jednostkowa i sumy liczone są na serwerze z aktualnych cen (całkowite grosze; wartości pozycji i suma przez `BigInt` z kontrolą `Number.isSafeInteger`, a przekroczenie zakresu to błąd, nie zaokrąglenie); złote formatuje dopiero UI.
+
+**Atomowość `addProduct`.** W jednej transakcji: `INSERT ... ON CONFLICT ("userId") DO UPDATE ... RETURNING id` tworzy koszyk lub zwraca istniejący (blokada wiersza koszyka serializuje równoległe dodania tego samego użytkownika; zwykły `upsert` Prisma w teście wyścigu rzucał `P2002`), następnie jedno zapytanie `INSERT ... SELECT ... WHERE amount >= 1 ON CONFLICT ("cartId","productId") DO UPDATE SET quantity = quantity + 1 WHERE quantity + 1 <= LEAST(99, amount)`. Zero zwróconych wierszy oznacza odmowę (limit, stan, brak produktu), a transakcja jest wtedy wycofywana, więc odrzucone dodanie nie zostawia pustego koszyka. `setQuantity` i `removeItem` to pojedyncze `updateMany`/`deleteMany` z warunkiem `id` i `cart.userId` jednocześnie, bez osobnego sprawdzenia właściciela.
+
+### Sesja i kontrola dostępu
+
+- **Miejsce ustalające właściciela z sesji:** `getCurrentSession()` i `getCurrentUserId()` w [`app/lib/session.ts`](app/lib/session.ts) (odczyt `auth.api.getSession({ headers: await headers() })` przy każdym żądaniu, nie przy imporcie modułu). Używają ich `runForCurrentUser` w [`app/lib/cart-actions.ts`](app/lib/cart-actions.ts) (mutacje) i `getMyCart` w [`app/lib/cart-queries.ts`](app/lib/cart-queries.ts) (odczyt). Dalej `userId` trafia wyłącznie do warunków `where: { cart: { userId } }` w [`app/lib/cart-repository.ts`](app/lib/cart-repository.ts).
+- Cudze i nieistniejące `itemId` dają ten sam wynik `NOT_FOUND`; odczyt rozróżniający stan jest zawsze zawężony do właściciela, więc nie ujawnia cudzych danych.
+- Moduły danych mają `server-only`; mutacje są w osobnym module `'use server'`, a komponenty klienckie (`AddToCartButton`, `CartLineRow`) importują tylko akcje. Brak `getAllUsersWithCarts` i `transferCart`; `proxy.ts` nie jest używany (nie zastępuje kontroli w funkcjach). Nie ma globalnego stanu bieżącego użytkownika ani wspólnego cache prywatnych wyników; do klienta trafiają tylko pola widoku (bez tokenów OAuth, tokenu sesji i rekordów auth).
+- Ochrona mutacji: Server Actions wymagają `POST` i mają wbudowane porównanie `Origin` z hostem w Next.js; dodatkowo każda akcja wymaga ważnej sesji z bazy. Ukryty przycisk nie jest zabezpieczeniem: dla `amount = 0` przycisku nie ma, ale serwer i tak odmawia.
+- Powrót po logowaniu: `safeReturnPath` (`app/lib/return-path.ts`) przepuszcza tylko znane ścieżki aplikacji (`/basket`, `/about`, `/order-history`, `/product-list`, `/product-list/<id>`), domyślnie `/basket`; zewnętrzne URL-e są odrzucane.
+- Interfejs: nawigacja (`AuthNav`, komponent serwerowy w `Suspense`) pokazuje przycisk logowania albo nazwę użytkownika i wylogowanie na podstawie sesji serwera; `SignInButton` używa `authClient.signIn.social({ provider: 'github' })`, `SignOutButton` używa `authClient.signOut()` i `router.refresh()`. Wylogowanie unieważnia sesję, ale nie usuwa koszyka; ponowne zalogowanie tego samego użytkownika przywraca jego koszyk. `/order-history` pozostaje placeholderem, a przycisk checkoutu na `/basket` jest nieaktywny z opisem.
+
+### Testy Lab09
+
+| Polecenie | Wynik |
+|---|---|
+| `npm run lint`, `npx tsc --noEmit` | bez błędów |
+| `npm test` | 208 testów w 9 plikach |
+| `npm run test:integration` | 83 testy w 9 plikach (baza `computer_shop_test`) |
+| `npm run build` | OK; wszystkie trasy jako dynamiczne (`ƒ`), w tym `/api/auth/[...all]` |
+
+Najważniejsze testy:
+- **Walidacja** (`tests/unit/cart-validation.test.ts`): zero, wartość ujemna, ułamek, `1e3`, spacje, 100, `NaN`, tekst i ID spoza zakresu.
+- **Akcje** (`tests/unit/cart-actions.test.ts`, mock sesji i repozytorium): bez sesji brak wywołania repozytorium i cache; `userId` zawsze z sesji mimo pól `userId`, `price`, `total`, `cartId` w formularzu; awarie jako kontrolowany wynik; `revalidatePath` tylko po sukcesie.
+- **Repozytorium A/B** (`tests/integration/cart-repository.test.ts`): dwa fikcyjne konta, podmiana `itemId` na pozycję B (odmowa identyczna jak dla nieistniejącego ID, wiersze B bez zmian), brak duplikatów, limity 99 i stanu, cena z serwera po zmianie `Product.price`, korekta po spadku stanu.
+- **Współbieżność** (`tests/integration/cart-concurrency.test.ts`): dwa równoległe dodania daje +2; przy jednej wolnej sztuce dokładnie jedno powodzenie (15 powtórzeń); 98 + 2 równoległe = 99 i jedno powodzenie; wyścig tworzenia koszyka nowego użytkownika = jeden koszyk i jedna pozycja; 10 równoległych dodań przy stanie 3 = dokładnie 3 sukcesy; dwóch różnych użytkowników może dodać ostatnią sztukę (brak rezerwacji).
+- **Sesja** (`tests/integration/auth-session.test.ts`): prawdziwy Better Auth na bazie testowej; sesje A i B powstają przez publiczne API biblioteki w instancji istniejącej tylko w teście (nie ma żadnej trasy ani flagi omijającej logowanie w aplikacji). Sprawdzono: poprawne cookie daje `user.id` właściciela, brak cookie, fałszywe cookie, zmieniony podpis i token bez podpisu nie dają sesji, sesja usunięta z bazy i wygasła jest odrzucana od razu (cookieCache wyłączony), wylogowanie nie dotyka sesji drugiego użytkownika; akcje z cookie A i `itemId` z koszyka B są odrzucane, bez sesji, z fałszywym cookie i po unieważnieniu sesji mutacje są odrzucane bez zmiany danych (porównanie stanu tabel przed i po).
+- **SQL z pominięciem walidatora** (`tests/integration/cart.test.ts`): ilość 0, -1 i 100 odrzucona przez `CHECK`, 1 i 99 przyjęta, unikalna para, kaskady (usunięcie użytkownika usuwa koszyk, sesje i konta tylko jego), `RESTRICT` na produkcie, unikalny `Session.token`.
+- Migracje i seed (`migrations.test.ts`, `seed.test.ts`): nowe tabele i ograniczenia na pustej bazie; seed nie tworzy i nie kasuje użytkowników, kont, sesji ani koszyków.
+
+Sprawdzenie na wersji produkcyjnej (`next start`, zmienne atrapy, bez prawdziwego logowania): `/`, `/about`, `/product-list` (100 produktów, 98 przycisków "Dodaj do koszyka"), filtry w adresie, `/product-list/1`, `/product-list/1/image` zwracają 200, a `/product-list/abc` i `/product-list/99999` 404 jak w Lab07; `/basket` bez sesji pokazuje widok z przyciskiem logowania; `/api/auth/get-session` bez cookie zwraca `null`; żądanie `sign-in/social` z poprawnym `Origin` zwraca adres `github.com` z `state`, zakresem `read:user user:email` (powtórzony `user:email` pochodzi z domyślnych zakresów biblioteki i naszej konfiguracji) i `redirect_uri` równym adresowi callbacku.
+
+### Scenariusze odbioru (Tabela 8.1): procedura ręczna
+
+Wymaga dwóch rzeczywistych kont GitHub w osobnych profilach przeglądarki, wersji produkcyjnej (`npm run build`, `npm run start`) i obserwacji bazy (Prisma Studio lub `psql`), nie tylko komunikatów UI. Wyniki ręcznej próby A/B z prawdziwym OAuth (logowanie, A na danych B, wygasła i unieważniona sesja, restart, awaria bazy) nie zostały jeszcze zapisane w tym pliku; zautomatyzowane odpowiedniki są w tabeli testów powyżej.
+
+| Scenariusz | Jak sprawdzić |
+|---|---|
+| Logowanie i pusty koszyk | zaloguj się jako A; w `Session` i `Account` pojawiają się wiersze, w `Cart` brak rekordu, `/basket` pokazuje pusty koszyk i sumę 0,00 zł |
+| Dodanie, ilość i usunięcie | dodaj z katalogu i ze szczegółów, zmień ilość, usuń; w `CartItem` jeden wiersz na produkt, suma zgodna z cenami z `Product` |
+| Błędne dane | ilość 0, -1, 1.5, 100, ponad stan; produkt niedostępny; komunikat przy polu, `CartItem` bez zmian |
+| Użytkownik A i dane B | w DevTools zmień `itemId` w ukrytym polu formularza (lub zreplikuj żądanie Server Action ze zmienionym `itemId`) i wyślij jako A; odpowiedź "Nie znaleziono...", wiersze B bez zmian |
+| Brak i koniec sesji | wyloguj się i powtórz mutację; `DELETE FROM "Session"` oraz `UPDATE "Session" SET "expiresAt" = now() - interval '1 minute'` i ponowna mutacja; wszystko odrzucone, `CartItem` bez zmian |
+| Trwałość i awaria | restart aplikacji i `docker compose restart postgres`, ponowne logowanie przywraca koszyk; `docker compose stop postgres` daje widok błędu, nie pusty koszyk |
+| Ograniczenie SQL i równoległe dodanie | pokryte testami integracyjnymi (powyżej); ręcznie `UPDATE "CartItem" SET quantity = 100` jest odrzucone przez `cartitem_quantity_range` |
+
+### Odpowiedzi na pytania "Do wyjaśnienia" (Lab09)
+
+**OAuth (rozdz. 3).** Dostawca potwierdza, że użytkownik kontroluje dane konto GitHub i (po zgodzie) udostępnia profil oraz adres e-mail. Sklep musi sam sprawdzić swoje reguły: czy sesja jest ważna i aktualna w bazie, kim jest właściciel danych i czy ma prawo do danego rekordu. Identyfikator konta GitHub (`Account.accountId`) identyfikuje konto u dostawcy; `User.id` to identyfikator użytkownika w naszej bazie, do którego przypięty jest koszyk; token sesji (`Session.token`, w cookie z podpisem) jest sekretem pojedynczego logowania i można go unieważnić bez zmiany użytkownika. Poprawny callback dowodzi tylko, że logowanie się udało; nie mówi nic o tym, do którego koszyka i jakiej operacji żądanie ma dostęp, więc każdą operację trzeba autoryzować osobno.
+
+**Koszyk (rozdz. 5).** Limit w koszyku nie zapewnia dostępności przy zakupie, bo koszyk nie rezerwuje towaru, a stan może się zmienić po dodaniu (ostatnią sztukę może kupić ktoś inny); dopiero transakcyjny checkout (rozszerzenie) sprawdza i zmniejsza stan atomowo. Unikalna para `(cartId, productId)` zapobiega duplikatom pozycji w obrębie koszyka, ale nie mówi, czyj to koszyk; własność wymusza warunek `cart.userId` w każdej operacji. Cena z przeglądarki nie jest wiarygodna, bo klient może ją dowolnie zmienić; cena i sumy pochodzą z bazy.
+
+**Sesja (rozdz. 6).** `'use server'` tylko udostępnia funkcję jako publiczny punkt wejścia (POST), nie sprawdza, kto go wywołuje; autoryzację trzeba wykonać w środku. Użytkownik może wywołać akcję mimo ukrytego przycisku, wysyłając własne żądanie (DevTools, `curl`, powtórzenie żądania Server Action) z dowolnymi danymi. Przy podmianie `itemId` na pozycję innej osoby warunek `id AND cart.userId = session.user.id` nie znajdzie wiersza i operacja skończy się `NOT_FOUND` bez zmiany danych, tak samo jak dla nieistniejącego ID.
+
+### Źródła Lab09
+
+[Better Auth: instalacja](https://www.better-auth.com/docs/installation), [adapter Prisma](https://www.better-auth.com/docs/adapters/prisma), [integracja z Next.js](https://www.better-auth.com/docs/integrations/next), [GitHub](https://www.better-auth.com/docs/authentication/github), [CLI](https://www.better-auth.com/docs/concepts/cli), [model danych](https://www.better-auth.com/docs/concepts/database), [sesje](https://www.better-auth.com/docs/concepts/session-management), [zabezpieczenia](https://www.better-auth.com/docs/reference/security), [wydanie 1.7.7](https://github.com/better-auth/better-auth/releases), [rejestracja OAuth App](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/creating-an-oauth-app), [uwierzytelnianie i autoryzacja w Next.js](https://nextjs.org/docs/app/guides/authentication), [`use server`](https://react.dev/reference/rsc/use-server), [`revalidatePath`](https://nextjs.org/docs/app/api-reference/functions/revalidatePath), [relacje Prisma](https://www.prisma.io/docs/orm/prisma-schema/data-model/relations), [transakcje Prisma](https://www.prisma.io/docs/orm/prisma-client/queries/transactions), [`INSERT ... ON CONFLICT`](https://www.postgresql.org/docs/17/sql-insert.html), [ograniczenia PostgreSQL](https://www.postgresql.org/docs/17/ddl-constraints.html).
+
+### Ograniczenia Lab09
+
+- Logowanie tylko przez GitHub (bez e-maila i hasła); błąd OAuth obsługuje domyślna strona Better Auth.
+- Nawigacja czyta sesję na serwerze, więc wszystkie strony oparte na layoucie (także `/`, `/about`) są renderowane dynamicznie (`ƒ`), a nie statycznie; zachowanie publicznego katalogu się nie zmieniło.
+- Brak automatycznych testów e2e z prawdziwym przepływem OAuth (callback GitHuba); sesje w testach powstają przez API biblioteki z logowaniem e-mail istniejącym tylko w teście.
+- Koszyk nie rezerwuje towaru; stan może się zmienić po dodaniu, a checkout (zamówienie ze snapshotem cen i zmniejszeniem stanu) nie jest zaimplementowany; `/order-history` to placeholder.
+- Brak własnego limitowania żądań do akcji koszyka (poza domyślnymi mechanizmami Better Auth dla jego endpointów) i brak `proxy.ts`.
+- Cookies sesji nie mają flagi `Secure` przy `http://localhost`; w produkcyjnym HTTPS biblioteka ustawia je jako bezpieczne.
+- Lokalnie użyto Node.js v26.13.1, a nie 24 LTS; instalacja skryptów `prisma`, `@prisma/engines` i `esbuild` jest blokowana przez npm 11 (CLI działa bez nich).
+- Rozszerzenia z rozdziału 10 (checkout, historia, sesje wielourządzeniowe, zapis współbieżny) nie zostały wykonane; test równoległego `addProduct` z części podstawowej jest wykonany.
+- PR `lab09` do `main` nie został utworzony (brak GitHuba po stronie narzędzi); gałąź lokalna `lab09` zawiera commity.
+
 ## Trasy i kontrakt URL
 
 | URL | Zachowanie |
@@ -156,7 +267,9 @@ Po sprawdzeniu przywrócono stan demonstracyjny (`db:seed`, `db:set-amount -- 1 
 | `/product-list` | Katalog z filtrami i sortowaniem (dynamiczny, `searchParams`) |
 | `/product-list/[id]` | Szczegóły produktu (dynamiczny); błędne/nieznane id -> widok braku produktu |
 | `/product-list/[id]/image` | Pełna strona z powiększonym obrazem (wejście bezpośrednie, odświeżenie); z poziomu katalogu i szczegółów ta sama trasa otwiera się jako modal |
-| `/basket`, `/order-history` | Placeholdery ("nie zostało jeszcze zaimplementowane") |
+| `/basket` | Własny koszyk zalogowanego użytkownika (dynamiczny); bez sesji czytelny widok z przyciskiem logowania |
+| `/order-history` | Placeholder ("nie zostało jeszcze zaimplementowane") |
+| `/api/auth/[...all]` | Endpointy Better Auth (logowanie GitHub, callback, sesja, wylogowanie) |
 | `/about` | Informacja o sklepie |
 | inne | Główny `app/not-found.tsx` z linkiem powrotu |
 
@@ -200,11 +313,22 @@ app/
   components/Modal.tsx              # komponent klienta: <dialog>, router.back()
   components/ProductImageView.tsx   # wspólny widok obrazu (strona i modal)
   lib/products.ts                   # server-only: repozytorium Prisma podpiete pod klienta aplikacji
-  lib/db.ts, prisma-product-repository.ts, in-memory-product-repository.ts
+  lib/db.ts, prisma-product-repository.ts
+  lib/auth-options.ts, auth.ts, auth-client.ts, session.ts, env.ts   # Better Auth, sesja serwerowa, zmienne
+  lib/cart-repository.ts, cart-queries.ts, cart-actions.ts, cart-store.ts   # koszyk: dane, odczyt, Server Actions
+  lib/cart-validation.ts, cart-view.ts, cart-types.ts, return-path.ts       # walidacja, sumy, typy, ścieżka powrotu
+  api/auth/[...all]/route.ts        # handler Better Auth
+  basket/page.tsx, error.tsx        # własny koszyk
+  components/AuthNav.tsx, SignInButton.tsx, SignOutButton.tsx   # nawigacja z sesją
+  components/AddToCartButton.tsx, CartLineRow.tsx, SubmitButton.tsx
   lib/product-types.ts, product-validation.ts, name-sort-key.ts   # typy, walidatory, klucz nazwy
 prisma/                             # schema.prisma, migrations/ (z wlasnym SQL), seed.ts
-scripts/set-amount.ts               # lokalna zmiana stanu produktu
+prisma/data/products.json           # dane wejściowe seeda i testów
+auth.ts                             # konfiguracja Better Auth dla CLI (auth generate)
+scripts/set-amount.ts, generate-products.js   # zmiana stanu produktu; generator danych
+tests/unit/                         # testy jednostkowe (npm test)
 tests/integration/                  # testy na bazie *_test
+tests/support/                      # adapter pamięciowy i atrapa server-only
 compose.yaml, .env.example, prisma.config.ts
   lib/product-queries.ts            # getProductByRawId: cache() w obrębie żądania
   lib/featured.ts                   # wybór trzech polecanych produktów
@@ -234,12 +358,12 @@ Grupa tras `(catalog)` nie zmienia adresu URL: pozwala przypiąć `loading.tsx` 
 | `npm run build` | OK; `/product-list`, `/product-list/[id]`, `/product-list/[id]/image`, `/product-list/(.)[id]/image` i `/product-list/[...catchAll]` jako dynamiczne (ƒ), pozostałe statyczne |
 | `npm run start` | OK, sprawdzone ręcznie (poniżej) |
 
-Testy (`app/**/*.test.ts`, Vitest) obejmują wyłącznie scenariusze z polecenia:
+Testy Lab07 (obecnie w `tests/unit`, Vitest; dalsze testy opisano w sekcjach Lab08 i Lab09) obejmują scenariusze z polecenia:
 
 - `catalog-params.test.ts` - interpretacja parametrów: poprawna kombinacja, brak wartości, nieznana wartość, pusty tekst, powtórzony klucz,
 - `product-id.test.ts` - walidacja identyfikatora (poprawne `1`, `25`, `2147483647`; błędne `abc`, `12abc`, `0`, `-1`, `01`, `2147483648`, `9007199254740993`),
-- `products.test.ts` - zapytania repozytorium na zamrożonych (niemutowanych) danych: oba sortowania i remisy, fixture z PDF, filtry łącznie, pusty wynik, produkt o stanie zero, `null` dla nieznanego id, awaria źródła = odrzucony Promise,
-- `app/product-list/[id]/page.test.ts` - błędne/nieznane id -> `notFound()` (przy błędnym formacie bez odczytu repozytorium); awaria repozytorium w stronie szczegółów i osobno w `generateMetadata` **nie** jest zamieniana na `notFound()`.
+- `in-memory-product-repository.test.ts` - zapytania repozytorium na zamrożonych (niemutowanych) danych: oba sortowania i remisy, fixture z PDF, filtry łącznie, pusty wynik, produkt o stanie zero, `null` dla nieznanego id, awaria źródła = odrzucony Promise,
+- `product-page.test.ts` - błędne/nieznane id -> `notFound()` (przy błędnym formacie bez odczytu repozytorium); awaria repozytorium w stronie szczegółów i osobno w `generateMetadata` **nie** jest zamieniana na `notFound()`.
 
 Modal, panel polecanych i interakcje przeglądarkowe nie mają testów automatycznych (patrz "Ograniczenia"); sprawdzono je ręcznie na wersji produkcyjnej.
 
@@ -373,13 +497,13 @@ Obrazy produktów: `public/images/{cpu,gpu,ram,disk}.webp`; logo: `public/logo.s
 
 ## Ograniczenia implementacji
 
-- **Środowisko:** weryfikacja wykonana na Node.js v22.17.1, a nie na zalecanym 24 LTS (`.nvmrc` deklaruje 24).
+- **Środowisko:** weryfikacja Lab07 wykonana na Node.js v22.17.1, Lab09 na v26.13.1, a nie na zalecanym 24 LTS (`.nvmrc` deklaruje 24).
 - **Zależności:** `npm audit` zgłasza 8 podatności (m.in. w przypiętym `next@16.3.8`); wersje nie są podnoszone zgodnie z zasadami labu.
 - **Dane:** czytane z PostgreSQL przy każdym żądaniu (brak pamięci podręcznej między żądaniami; w obrębie żądania działa `cache()`); `products.json` służy tylko seedowi i testom. Jedyna operacja zapisu to lokalny skrypt `db:set-amount`.
 - **Katalog:** brak paginacji i wyszukiwania tekstowego; obraz jest linkiem do powiększenia, a nazwa do szczegółów; sztuczne opóźnienie 1 s w katalogu (pokazuje `loading.tsx`) pozostaje i wydłuża każdą zmianę filtrów.
 - **Widok braku produktu przy wejściu bezpośredniego:** w Next 16.3.8 HTML zawiera pustą powłokę błędu (status 404, `noindex`), a treść pojawia się po hydracji; treść komunikatu zależy więc od wykonania JavaScriptu po stronie klienta (nie testowano bez JS).
 - **Awaria metadanych:** przy awarii `generateMetadata` strumieniowana odpowiedź ma status 200, a użytkownik widzi widok błędu (bez tytułu strony).
-- **Koszyk i historia zamówień:** wyłącznie placeholdery; brak auth i API (`/api/...`); baza zawiera na razie tylko kategorie i produkty.
+- **Koszyk i historia zamówień:** koszyk działa od Lab09 (sekcja "Lab09"), historia zamówień pozostaje placeholderem.
 - **Testy:** jednostkowe (parametry, id, zapytania repozytorium, strona i `generateMetadata` z mockiem repozytorium); brak testów e2e/komponentów. Modal, panel i interakcje (Wstecz/Dalej, fokus, `aria-current`) sprawdzone ręcznie w przeglądarce.
 - **Klawiatura w modalu:** narzędzie przeglądarkowe nie dostarczało prawdziwych naciśnięć klawiszy do strony, więc Esc sprawdzono przez zdarzenie `cancel`, a pułapki fokusu (Tab) nie testowano - opieramy się na zachowaniu natywnego `<dialog>`. Ekran sprawdzony w wąskim oknie (ok. 444 px).
 - **Walidator danych:** `validateProduct`/`validateProducts` nadal działają przy odczycie, ale nie mają już osobnych testów (zakres testów ograniczono do scenariuszy z polecenia).

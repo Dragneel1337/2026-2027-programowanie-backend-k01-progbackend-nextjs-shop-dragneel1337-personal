@@ -50,25 +50,33 @@ describe('seed', () => {
     expect(new Set(second.map((p) => p.code)).size).toBe(100);
   });
 
-  it('tworzy fikcyjne konto zgodne z Better Auth i jego koszyk bez duplikatow', async () => {
-    const users = await prisma.user.findMany({ include: { cart: { include: { items: { orderBy: { productId: 'asc' } } } } } });
-    expect(users).toHaveLength(1);
-    const [user] = users;
-    expect(user).toMatchObject({
-      id: 'demo-user-0001',
-      name: 'Konto demonstracyjne',
-      email: 'demo@sklep.local',
-      emailVerified: true,
-      image: null,
+  it('nie tworzy uzytkownikow i nie kasuje uzytkownikow, kont, sesji ani koszykow', async () => {
+    expect(await prisma.user.count()).toBe(0);
+
+    await prisma.user.create({
+      data: {
+        id: 'seed-test-user',
+        name: 'Seed Test',
+        email: 'seed-test@example.test',
+        accounts: { create: { id: 'seed-test-account', accountId: '1', providerId: 'github' } },
+        sessions: {
+          create: {
+            id: 'seed-test-session',
+            token: 'seed-test-token',
+            expiresAt: new Date(Date.now() + 3_600_000),
+          },
+        },
+        cart: { create: { items: { create: { productId: 1, quantity: 2 } } } },
+      },
     });
-    expect(user.createdAt).toBeInstanceOf(Date);
-    expect(user.updatedAt).toBeInstanceOf(Date);
-    expect(user.cart?.items.map((item) => [item.productId, item.quantity])).toEqual([
-      [1, 2],
-      [3, 1],
-    ]);
-    expect(await prisma.cart.count()).toBe(1);
-    expect(await prisma.cartItem.count()).toBe(2);
+
+    runTsx('prisma/seed.ts', [], database.url);
+
+    expect(await prisma.user.count()).toBe(1);
+    expect(await prisma.account.count()).toBe(1);
+    expect(await prisma.session.count()).toBe(1);
+    expect(await prisma.cartItem.count()).toBe(1);
+    expect((await prisma.cartItem.findFirstOrThrow()).quantity).toBe(2);
   });
 
   it('zachowuje ID, kody, ceny, stany, daty z milisekundami i klucze nazw', async () => {
