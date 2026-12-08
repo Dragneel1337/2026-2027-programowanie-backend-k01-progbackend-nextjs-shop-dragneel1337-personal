@@ -4,6 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { getCartRepository } from './cart-store';
 import type { CartActionResult, CartErrorCode, CartField, CartOperationResult } from './cart-types';
 import { parseCartProductId, parseItemId, parseQuantity } from './cart-validation';
+import { logServerError } from './server-log';
 import { getCurrentUserId } from './session';
 
 const MESSAGES: Record<CartErrorCode, string> = {
@@ -44,7 +45,7 @@ async function runForCurrentUser(
     }
     return await operation(userId);
   } catch (error) {
-    console.error('Cart operation failed', error);
+    logServerError('cart.mutation', error);
     return failure('INTERNAL');
   }
 }

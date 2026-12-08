@@ -5,6 +5,7 @@ import { redirect } from 'next/navigation';
 import { getOrderRepository } from './order-store';
 import type { CheckoutActionResult, CheckoutErrorCode, CheckoutResult } from './order-types';
 import { parseRequestKey } from './order-validation';
+import { logServerError } from './server-log';
 import { getCurrentUserId } from './session';
 
 const MESSAGES: Record<CheckoutErrorCode, string> = {
@@ -35,7 +36,7 @@ export async function checkoutAction(
     }
     result = await getOrderRepository().checkout(userId, requestKey);
   } catch (error) {
-    console.error('Checkout failed', error);
+    logServerError('order.checkout', error);
     return failure('INTERNAL');
   }
 
