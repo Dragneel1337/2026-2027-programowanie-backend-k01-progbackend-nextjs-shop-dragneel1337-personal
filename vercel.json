@@ -5,6 +5,9 @@
   "buildCommand": "npm run build",
   "regions": ["fra1"],
   "git": {
-    "deploymentEnabled": false
+    "deploymentEnabled": {
+      "**": false,
+      "main": true
+    }
   }
 }

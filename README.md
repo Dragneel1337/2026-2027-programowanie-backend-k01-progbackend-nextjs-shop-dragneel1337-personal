@@ -69,11 +69,10 @@ Kolejność: **testy -> migracje -> publikacja -> odbiór**.
 |---|---|---|
 | Testy | GitHub Actions (`.github/workflows/ci.yml`, zadanie `verify`): `npm ci`, `prisma generate`, `lint`, `typecheck`, testy jednostkowe, testy integracyjne na osobnej bazie usługi `postgres:17`, `next build`; uruchamiane dla `push` na `main`/`lab10` i dla PR do `main` | automatycznie |
 | Migracje i seed | `prisma migrate deploy`, `prisma migrate status`, jednorazowy `prisma db seed` na Neon z adresem direct roli właściciela | operator, ręcznie, przed scaleniem PR |
-| Publikacja | po scaleniu PR do `main` zadanie `deploy` (tylko `push` na `main`, tylko po sukcesie `verify`) buduje artefakt przez Vercel CLI i publikuje go na Production | automatycznie, warunkowo |
-| Kontrola po publikacji | zadanie `smoke` sprawdza kody HTTP stabilnej domeny | automatycznie |
+| Publikacja | po scaleniu do `main` integracja Git Vercel buduje wdrożenie Production (`npm ci`, `npm run build`); Deployment Checks wstrzymują przypisanie domeny Production do czasu sukcesu checka GitHub `verify` dla tego samego commitu | automatycznie, warunkowo |
 | Odbiór | scenariusze z tabeli 7.1 na stabilnej domenie, zapis SHA, czasu i stanu bazy | operator, ręcznie |
 
-Automatyczne budowanie z integracji Git Vercel jest wyłączone (`"git": {"deploymentEnabled": false}` w `vercel.json`), więc jedyną drogą publikacji jest zadanie `deploy`, zależne od pozytywnego `verify`. Migracje pozostają kontrolowaną czynnością operatora wykonywaną przed scaleniem PR; nie są częścią budowania (build nie łączy się z bazą), więc żadne budowanie nie zmienia schematu. Odbierany jest SHA z podsumowania zadania `deploy` (równy SHA scalonego commitu `main`). Poprawka po odbiorze to kolejny commit/PR i ponowny odbiór nowego SHA.
+Wdrożenia z integracji Git są włączone tylko dla `main` (`git.deploymentEnabled` w `vercel.json`: `"**": false`, `"main": true`). Nieudany `verify` oznacza, że zbudowane wdrożenie nie dostaje domeny Production, a użytkownicy nadal widzą poprzedni SHA. Migracje pozostają kontrolowaną czynnością operatora wykonywaną przed scaleniem PR; nie są częścią budowania (build nie łączy się z bazą), więc żadne budowanie nie zmienia schematu. Odbierany jest SHA widoczny w szczegółach wdrożenia Vercel z przypisaną domeną Production (równy SHA commitu `main`). Poprawka po odbiorze to kolejny commit/PR i ponowny odbiór nowego SHA.
 
 ### Środowiska i zmienne
 
@@ -89,14 +88,12 @@ Automatyczne budowanie z integracji Git Vercel jest wyłączone (`"git": {"deplo
 
 Żadna zmienna nie ma prefiksu `NEXT_PUBLIC_`; sekrety są tylko w lokalnym `.env` (ignorowany przez git) i w magazynie zmiennych Vercel (Production). W repozytorium jest wyłącznie `.env.example` z pustymi wartościami; historia repozytorium nie zawiera rzeczywistych sekretów. Zmiana zmiennej w Vercel dotyczy tylko nowych wdrożeń: po zmianie trzeba wykonać ponowne wdrożenie i odbiór.
 
-**Preview:** wyłączone. `vercel.json` wyłącza wdrożenia z integracji Git dla wszystkich gałęzi, a zadanie `deploy` publikuje wyłącznie `main` na Production. Środowisko Preview nie ma żadnych zmiennych (budowanie bez `DATABASE_URL` kończy się błędem `prisma generate`), a sekrety GitHub Actions nie są przekazywane do przebiegów z PR z forków, więc kod z PR nie dostaje dostępu do bazy Production. Losowy adres Preview i tak nie byłby poprawnym adresem powrotu OAuth.
-
-**Konfiguracja GitHub Actions (repozytorium podłączone do Vercel):** sekret `VERCEL_TOKEN` (token konta Vercel z datą wygaśnięcia) oraz zmienne `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID` i `PRODUCTION_URL` (Settings -> Secrets and variables -> Actions). Bez `VERCEL_PROJECT_ID` zadanie `deploy` jest pomijane, więc w kopii repozytorium bez konfiguracji działa samo CI.
+**Preview:** wyłączone. `vercel.json` wyłącza wdrożenia z integracji Git dla wszystkich gałęzi poza `main`, więc gałęzie i PR nie tworzą wdrożeń Preview. Środowisko Preview nie ma też żadnych zmiennych (budowanie bez `DATABASE_URL` kończy się błędem `prisma generate`), więc kod z PR nie dostaje dostępu do bazy Production. Losowy adres Preview i tak nie byłby poprawnym adresem powrotu OAuth. Workflow CI nie korzysta z żadnych sekretów: używa wyłącznie atrap auth i bazy usługi `postgres:17`.
 
 ### Konfiguracja budowania i uruchomienia
 
 - `package.json`: `engines.node` = `24.x`, `build` = `prisma generate && next build` (jawne generowanie klienta z aktualnego schematu przy każdym budowaniu, bez `postinstall`; katalog `generated/prisma` jest poza repozytorium i nie pochodzi z cache), `typecheck` = `next typegen && tsc --noEmit` (w czystym checkout `next-env.d.ts` nie istnieje przed budowaniem).
-- `vercel.json`: `installCommand` = `npm ci` (lockfile), `buildCommand` = `npm run build`, `regions` = `["fra1"]`, `git.deploymentEnabled` = `false` (publikacja tylko przez CI/CD). W panelu Vercel: Node.js Version 24.x. Zadanie `deploy` używa przypiętego Vercel CLI 68.9.0 (`vercel pull`, `vercel build --prod`, `vercel deploy --prebuilt --prod`) na Node 24.
+- `vercel.json`: `installCommand` = `npm ci` (lockfile), `buildCommand` = `npm run build`, `regions` = `["fra1"]`, `git.deploymentEnabled` = `{"**": false, "main": true}` (automatyczne wdrożenia tylko z `main`). W panelu Vercel: Node.js Version 24.x, Function Region Frankfurt (`fra1`), Deployment Checks z checkiem GitHub `verify`.
 - `.nvmrc` = `24`; CI używa `actions/setup-node` z Node 24.
 - Dostęp do bazy: [`app/lib/db.ts`](app/lib/db.ts) tworzy jeden `pg.Pool` na proces (`max` = `DATABASE_POOL_MAX`, `idleTimeoutMillis` 5 s, `connectionTimeoutMillis` 10 s, [`app/lib/db-pool-config.ts`](app/lib/db-pool-config.ts)), przekazuje go do `PrismaPg` i rejestruje przez `attachDatabasePool` z `@vercel/functions`, aby przy Fluid Compute instancja zamykała bezczynne połączenia przed zawieszeniem. Poza Vercel `attachDatabasePool` nic nie robi. Pula i klient są współdzielone tylko w obrębie jednej instancji; przy N instancjach liczba połączeń do poolera wynosi do N x `max`, a pooler Neon (PgBouncer, tryb transakcyjny) mnoży je na niewielką liczbę połączeń do serwera.
 - Wszystkie trasy działają w Node.js Runtime (żadna nie deklaruje `runtime = 'edge'`); `pg` i `@vercel/functions` są w `dependencies`, a `prisma` w `devDependencies` (Vercel instaluje je przy budowaniu).
@@ -137,7 +134,7 @@ Po migracjach prawa roli runtime nadaje się w Neon SQL Editor (jako `neondb_own
 
 ### Vercel i logowanie na stabilnej domenie
 
-1. Repozytorium zajęć albo, jeśli Vercel Hobby go nie obsługuje (prywatne repozytorium organizacji), prywatne repozytorium osobiste z zachowaną historią; import w Vercel: Framework Next.js, Build/Install z `vercel.json`, Node.js 24.x, Production Branch `main`. Wdrożenia z integracji Git są wyłączone w `vercel.json`; publikuje zadanie `deploy` z GitHub Actions.
+1. Repozytorium zajęć albo, jeśli Vercel Hobby go nie obsługuje (prywatne repozytorium organizacji), prywatne repozytorium osobiste z zachowaną historią i katalogiem `.github/workflows`; import w Vercel: Framework Next.js, Build/Install z `vercel.json`, Node.js 24.x, Function Region `fra1`, Production Branch `main`. Settings -> Environments -> Production: automatyczne przypisywanie domen Production włączone. Settings -> Deployment Checks -> Add Checks -> GitHub -> check `verify` (pojawia się na liście po pierwszym przebiegu workflow w podłączonym repozytorium).
 2. Osobna produkcyjna **OAuth App** GitHub: Homepage URL `https://<projekt>.vercel.app`, Authorization callback URL `https://<projekt>.vercel.app/api/auth/callback/github`. Aplikacja lokalna (callback `http://localhost:3000/...`) pozostaje osobna.
 3. Zmienne Production w Vercel zgodnie z tabelą powyżej; `BETTER_AUTH_URL` dokładnie równy domenie Production (bez końcowego `/`).
 4. `trustedOrigins` nie są ustawiane: Better Auth ufa pochodzeniu z `baseURL` (`BETTER_AUTH_URL`), a dodatkowe pochodzenia (np. wszystkie `*.vercel.app`) osłabiłyby ochronę CSRF. Cookies sesji na HTTPS mają flagę `Secure`.
@@ -187,7 +184,7 @@ Na stabilnej domenie, po nowym wdrożeniu wskazanego SHA, dwa konta GitHub w oso
 
 ### Plan wycofania wydania
 
-1. Wycofanie aplikacji: Vercel -> Deployments -> poprzednie wdrożenie Production -> **Instant Rollback** (na Hobby do poprzedniego wdrożenia Production) albo ponowna publikacja poprzedniego SHA (revert w PR do `main`, który przechodzi przez CI/CD). Po Instant Rollback nowe wdrożenia Production nie przejmują domeny automatycznie, dopóki operator nie cofnie wycofania (Undo Rollback) lub nie promuje wybranego wdrożenia (Promote).
+1. Wycofanie aplikacji: Vercel -> Deployments -> poprzednie wdrożenie Production -> **Instant Rollback** (na Hobby do poprzedniego wdrożenia Production) albo ponowna publikacja poprzedniego SHA (revert w PR do `main`, który przechodzi przez `verify` i Deployment Checks). Po Instant Rollback nowe wdrożenia Production nie przejmują domeny automatycznie, dopóki operator nie cofnie wycofania (Undo Rollback) lub nie promuje wybranego wdrożenia (Promote).
 2. Wycofanie nie cofa migracji, danych ani zmiennych dostawcy. Wszystkie obecne migracje są addytywne, więc starszy kod działa z aktualnym schematem; przed migracją destrukcyjną wymagana jest kopia (gałąź Neon lub przywracanie do punktu w czasie) i sprawdzony plan odzyskania.
 3. Odbiór wycofania: drobna zmiana interfejsu bez migracji -> publikacja -> rollback -> sprawdzenie, że wraca poprzedni wygląd, a koszyk zalogowanego użytkownika jest zachowany (dane w bazie nie zależą od wdrożenia).
 
