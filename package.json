@@ -2,11 +2,15 @@
   "name": "computer-shop-2026-pd",
   "version": "0.1.0",
   "private": true,
+  "engines": {
+    "node": "24.x"
+  },
   "scripts": {
     "dev": "next dev",
-    "build": "next build",
+    "build": "prisma generate && next build",
     "start": "next start",
     "lint": "eslint",
+    "typecheck": "next typegen && tsc --noEmit",
     "test": "vitest run",
     "test:integration": "vitest run --config vitest.integration.config.ts",
     "db:up": "docker compose up -d --wait",
@@ -15,7 +19,9 @@
     "db:validate": "prisma validate",
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",
+    "db:status": "prisma migrate status",
     "db:seed": "prisma db seed",
+    "db:check": "tsx scripts/db-check.ts",
     "db:set-amount": "tsx scripts/set-amount.ts"
   },
   "type": "module",
@@ -23,8 +29,10 @@
     "@better-auth/prisma-adapter": "1.7.14",
     "@prisma/adapter-pg": "7.10.1",
     "@prisma/client": "7.10.1",
+    "@vercel/functions": "3.12.2",
     "better-auth": "1.7.7",
     "next": "16.3.8",
+    "pg": "8.23.1",
     "react": "19.2.8",
     "react-dom": "19.2.8"
   },
@@ -37,7 +45,6 @@
     "dotenv": "18.0.10",
     "eslint": "^9",
     "eslint-config-next": "16.3.8",
-    "pg": "8.23.1",
     "prisma": "7.10.1",
     "tsx": "4.23.15",
     "typescript": "^5",
